@@ -1,10 +1,33 @@
 # CineLock AI
 
+
+<div align="center">
+
+  <h1>🎬 CineLock AI</h1>
+
+  <h3>AI Character Consistency & Cinematic Production Engine</h3>
+
+  <p align="center">
+   <img src="https://img.shields.io/badge/version-1.6.0-blue" />
+   <img src="https://img.shields.io/badge/status-experimental-yellow" />
+   <img src="https://img.shields.io/badge/architecture-model--agnostic-purple" />
+   <img src="https://img.shields.io/badge/approach-reference--first-green" />
+   <img src="https://img.shields.io/badge/DSL-powered-blue" />
+  </p>
+
+  <hr />
+
+  <p><i>One Character. Infinite Scenes. Consistent Identity.</i></p>
+
+  <p>v1.6.0 — Experimental Specification</p>
+
+</div>
+
+
 **One Character. Infinite Scenes. Consistent Identity.**
 
 > It all started with a single slash command. Nobody planned to build a framework. Curiosity did the rest.
 
-![Status](https://img.shields.io/badge/status-experimental-orange) ![Specification](https://img.shields.io/badge/specification-v1.6.0-blue) ![Approach](https://img.shields.io/badge/approach-reference--first-informational)
 
 CineLock AI is an experimental, model-agnostic framework specification for **AI Character Consistency & Cinematic Production**. It combines reference management, cinematic instructions, selective refinement, continuity testing, and human acceptance criteria to guide image and video generation workflows.
 
