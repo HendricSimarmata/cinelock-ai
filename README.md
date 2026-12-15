@@ -1,6 +1,3 @@
-# CineLock AI
-
-
 <div align="center">
 
   <h1>🎬 CineLock AI</h1>
@@ -16,8 +13,6 @@
   </p>
 
   <hr />
-
-  <p><i>One Character. Infinite Scenes. Consistent Identity.</i></p>
 
   <p>v1.6.0 — Experimental Specification</p>
 
