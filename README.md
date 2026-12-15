@@ -234,6 +234,27 @@ Experiments are welcome. Record the requested change, reference provenance, back
 
 These credits describe participation in the exploratory workflow and do not imply endorsement or an official partnership between providers.
 
+## Repository Contents
+
+- `docs/specification.md` — the original CineLock AI specification.
+- `docs/slash-commands.md` — command reference and examples.
+- `docs/character-consistency.md` — reference selection, provenance, and continuity guidance.
+- `docs/cinematography.md` — photographic instruction guidance.
+- `docs/quality-control.md` — visual review criteria.
+- `docs/research-notes.md` — exploratory findings and RCCT summary.
+- `src/cinelock.py` — local DSL parser, prompt compiler, registry validator, and manifest builder.
+- `tests/test_cinelock.py` — local unit tests.
+- `examples/` — generic character registry and command examples.
+- `skill/` — reusable CineLock skill instructions.
+
+Run the local tests with:
+
+```bash
+python3 -m unittest discover -s tests -v
+```
+
+The local tooling does not call a generation provider, upload references, train a model, or promote generated images to canonical status.
+
 ## License
 
 Not specified. The repository owner should select a license before distributing the project for reuse.

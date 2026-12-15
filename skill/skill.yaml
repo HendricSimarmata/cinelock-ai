@@ -1,0 +1,5 @@
+name: "cinematic_production"
+title: "CineLock Cinematic Production"
+description: "Interpret CineLock slash commands and produce reference-anchored cinematic images or video keyframes with character locks, continuity state, prompt compilation, and quality review."
+category: "Media"
+include_in_prompt: true

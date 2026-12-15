@@ -1,0 +1,44 @@
+{
+  "character_id": "CHR-001",
+  "identity_version": "1.0.0",
+  "wardrobe_version": "1.0.0",
+  "approval_status": "approved",
+  "profile": {
+    "display_name": "Example Character",
+    "age": null,
+    "height": null,
+    "distinctive_traits": [],
+    "signature_colors": []
+  },
+  "locks": {
+    "face": true,
+    "skin_tone": true,
+    "hair": true,
+    "body": true,
+    "outfit": false,
+    "accessories": false,
+    "expression": false
+  },
+  "allowed_variations": [
+    "pose",
+    "expression",
+    "environment"
+  ],
+  "references": [
+    {
+      "role": "clear_front_portrait",
+      "path": "references/chr-001-front.png",
+      "status": "locked",
+      "provenance_type": "original_photograph",
+      "reference_status": "canonical_reference"
+    },
+    {
+      "role": "side_angle_reference",
+      "path": "references/chr-001-side.jpg",
+      "status": "locked",
+      "provenance_type": "original_photograph",
+      "reference_status": "canonical_reference"
+    }
+  ],
+  "notes": "Replace the placeholder paths with authorized local reference files. Do not commit private reference photographs."
+}
