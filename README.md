@@ -1,28 +1,10 @@
-<div align="center">
-
-  <h1>🎬 CineLock AI</h1>
-
-  <h3>AI Character Consistency & Cinematic Production Engine</h3>
-
-  <p align="center">
-   <img src="https://img.shields.io/badge/version-1.6.0-blue" />
-   <img src="https://img.shields.io/badge/status-experimental-yellow" />
-   <img src="https://img.shields.io/badge/architecture-model--agnostic-purple" />
-   <img src="https://img.shields.io/badge/approach-reference--first-green" />
-   <img src="https://img.shields.io/badge/DSL-powered-blue" />
-  </p>
-
-  <hr />
-
-  <p>v1.6.0 — Experimental Specification</p>
-
-</div>
-
+# CineLock AI
 
 **One Character. Infinite Scenes. Consistent Identity.**
 
 > It all started with a single slash command. Nobody planned to build a framework. Curiosity did the rest.
 
+![Status](https://img.shields.io/badge/status-experimental-orange) ![Specification](https://img.shields.io/badge/specification-v1.6.0-blue) ![Approach](https://img.shields.io/badge/approach-reference--first-informational)
 
 CineLock AI is an experimental, model-agnostic framework specification for **AI Character Consistency & Cinematic Production**. It combines reference management, cinematic instructions, selective refinement, continuity testing, and human acceptance criteria to guide image and video generation workflows.
 
@@ -30,7 +12,7 @@ The goal is not merely to generate beautiful images. It is to preserve a recogni
 
 ## Project Origin: The Accidental Research Project
 
-On December 15, 2026, Hendric, Muse Ai and ChatGPT were exploring character photography through conversational image generation. What began as a casual experiment with a simple instruction became an unexpectedly elaborate research project.
+On December 15, 2026, a human reviewer, Muse AI and ChatGPT were exploring character photography through conversational image generation. What began as a casual experiment with a simple instruction became an unexpectedly elaborate research project.
 
 The instruction that started it all:
 
@@ -40,13 +22,13 @@ The instruction that started it all:
 
 Then came more photographic instructions: `/lensa85mm`, `/f1.4`, `/iso100`, `/cinematic`, and `/fullbody`. The results prompted a question: could another AI agent follow the same approach consistently?
 
-Muse AI became the experimental testing environment. The first results were visually appealing, but Hendric noticed subtle differences that made the character feel unfamiliar. More instructions helped, but changing the viewing angle exposed a new problem. Adding an original angled photograph as supporting reference material led to more satisfactory results.
+Muse AI became the experimental testing environment. The first results were visually appealing, but the human reviewer noticed subtle differences that made the character feel unfamiliar. More instructions helped, but changing the viewing angle exposed a new problem. Adding an original angled photograph as supporting reference material led to more satisfactory results.
 
-Eventually, a frontal generation received a subjective similarity rating of 99% from Hendric. Both three-quarter views were accepted. Then a side-profile image seemed slightly wrong again.
+Eventually, a frontal generation received a subjective similarity rating of 99% from the human reviewer. Both three-quarter views were accepted. Then a side-profile image seemed slightly wrong again.
 
 The surprising clue was not another camera setting. It was a smile.
 
-Hendric explained that the person's smile was what he remembered most vividly from their real-life encounters. A closed-mouth expression felt less familiar. A selective edit introducing a natural, slightly open smile improved his acceptance of the image. The subsequent return to the frontal view was also accepted.
+The human reviewer explained that the person's smile was what they remembered most vividly from their real-life encounters. A closed-mouth expression felt less familiar. A selective edit introducing a natural, slightly open smile improved his acceptance of the image. The subsequent return to the frontal view was also accepted.
 
 That observation inspired the Signature Expression concept and a distinction between visual fidelity and perceptual familiarity.
 
@@ -64,7 +46,7 @@ The following is a humorous reconstruction of the team's recurring workflow, not
 
 **Initial objective:** Edit a photo.  
 **Unexpected outcome:** A character consistency framework specification.  
-**Research team:** Hendric, Muse Ai and ChatGPT.  
+**Research team:** Human reviewer, Muse AI and ChatGPT.  
 **Experimental environment:** Muse AI.  
 **Unofficial bug report:** "Bro, kurang mirip dikit. Coba lagi." (Bro, it is still a little off. Try again.)
 
@@ -210,12 +192,12 @@ These version labels describe the evolution of the proposed specification, not v
 
 | Test | Observed outcome |
 | --- | --- |
-| Frontal view (0°) | Accepted; 99% subjective similarity rating by Hendric. |
-| Three-quarter left | Accepted by Hendric. |
-| Three-quarter right | Accepted by Hendric. |
+| Frontal view (0°) | Accepted; 99% subjective similarity rating by the human reviewer. |
+| Three-quarter left | Accepted by the human reviewer. |
+| Three-quarter right | Accepted by the human reviewer. |
 | Side profile | Accepted after expression refinement. |
 | Signature Expression test | Improved subjective acceptance after smile adjustment. |
-| Frontal return | Accepted by Hendric. |
+| Frontal return | Accepted by the human reviewer. |
 
 **Result:** Six of six review checkpoints accepted in this exploratory sequence.
 
@@ -246,7 +228,7 @@ Experiments are welcome. Record the requested change, reference provenance, back
 
 ## Credits
 
-- **Hendric** — project initiator, experimental reviewer, and source of the observations that drove the research.
+- **Human reviewer** — project initiator, experimental reviewer, and source of the observations that drove the research.
 - **ChatGPT (OpenAI)** — conversational research collaborator, prompt and workflow design, and documentation assistance.
 - **Muse AI** — image-generation environment used in the reported experiments.
 
