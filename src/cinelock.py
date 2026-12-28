@@ -10,15 +10,26 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import re
 import shlex
 import sys
+import zipfile
 from pathlib import Path
 from typing import Any
 
-HOME = Path.home()
+if __package__:
+    from . import cinelock_registry as registry
+else:
+    import cinelock_registry as registry
 
-LOCK_KEYS = ("face", "skin_tone", "hair", "body", "outfit", "accessories", "expression")
+CineLockError = registry.CineLockError
+load_character = registry.load_character
+validate_character = registry.validate_character
+review_character = registry.review_character
+REFERENCE_PROVENANCE = registry.REFERENCE_PROVENANCE
+LOCK_KEYS = registry.LOCK_KEYS
+VERSION = registry.VERSION
 LOCK_COMMANDS = {
     "keepface": ("face",),
     "keephair": ("hair",),
@@ -36,6 +47,10 @@ ENVIRONMENT = {"night", "rain"}
 TREATMENT = {"cinematic", "filmgrain"}
 VALUE_COMMANDS = {
     "character",
+    "charactertype",
+    "target",
+    "regionref",
+    "exclusive",
     "scene",
     "shot",
     "expression",
@@ -47,6 +62,14 @@ VALUE_COMMANDS = {
 }
 ORIENTATIONS = {"front", "threequarter", "sideprofile"}
 IDENTITY_COMMANDS = {
+    "anatomylock",
+    "proportionlock",
+    "skeletonlock",
+    "volumelock",
+    "nobodyreshape",
+    "anatomycheck",
+    "referencecheck",
+    "preservelocked",
     "strictidentity",
     "facegeometrylock",
     "keepasymmetry",
@@ -71,17 +94,6 @@ IDENTITY_COMMANDS = {
     "perceptualcheck",
 }
 GENERATION_MODES = {"generate", "preserve", "refine"}
-REFERENCE_PROVENANCE = {
-    "original_photograph": "canonical_reference",
-    "non_generative_crop": "canonical_supporting_reference",
-    "ai_enhanced_photograph": "derived_reference",
-    "approved_ai_generation": "approved_production_reference",
-    "unapproved_ai_generation": "unverified_reference",
-}
-
-
-class CineLockError(ValueError):
-    """Raised for unknown commands, conflicts, and invalid registries."""
 
 
 def _tokens(text: str) -> list[str]:
@@ -95,6 +107,9 @@ def parse(text: str) -> dict[str, Any]:
     result: dict[str, Any] = {
         "brief": "",
         "characters": [],
+        "character_type": None,
+        "targets": [],
+        "regional_overrides": {},
         "scene": None,
         "shot": None,
         "expression": None,
@@ -108,6 +123,7 @@ def parse(text: str) -> dict[str, Any]:
         "continuity": False,
         "scene_lock": False,
         "scene_ref": None,
+        "scene_ref_external": None,
         "orientation": None,
         "angle_anchor_degrees": None,
         "angle_anchor_mode": None,
@@ -199,6 +215,7 @@ def parse(text: str) -> dict[str, Any]:
             result["scene_lock"] = True
         elif cmd == "sceneref":
             put("scene_ref", "primary", token)
+            put("scene_ref_external", True, token)
         elif cmd in ORIENTATIONS or cmd == "frontview":
             put("orientation", "front" if cmd == "frontview" else cmd, token)
         elif cmd in GENERATION_MODES:
@@ -206,6 +223,8 @@ def parse(text: str) -> dict[str, Any]:
                 result["generation_modes"].append(cmd)
         elif cmd in IDENTITY_COMMANDS:
             result["identity_controls"][cmd] = True
+            if cmd in {"anatomylock", "proportionlock", "skeletonlock", "volumelock", "nobodyreshape"}:
+                result["locks"]["body"] = True
             if cmd == "strictidentity":
                 for key in ("face", "skin_tone", "hair", "body"):
                     result["locks"][key] = True
@@ -232,10 +251,27 @@ def parse(text: str) -> dict[str, Any]:
             if key == "character":
                 if value not in result["characters"]:
                     result["characters"].append(value)
+            elif key == "charactertype":
+                if value.lower() not in {"real", "fictional"}:
+                    raise CineLockError(f"Unsupported character type: {value}")
+                put("character_type", value.lower(), token)
+            elif key == "target":
+                for name in registry.regions(value):
+                    if name not in result["targets"]:
+                        result["targets"].append(name)
+            elif key in {"regionref", "exclusive"}:
+                region, separator, role = value.partition("=")
+                if not separator or not registry.identifier(role) or region.lower() not in registry.REGIONS:
+                    raise CineLockError(f"Expected /{key}:region=ROLE, got {token}")
+                rule = {"primary": role, "exclusive": key == "exclusive"}
+                existing = result["regional_overrides"].setdefault(region.lower(), rule)
+                if existing != rule:
+                    raise CineLockError(f"Conflicting regional rules for {region}")
             elif key == "canonicalref":
                 put("canonical_ref", value, token)
             elif key == "sceneref":
                 put("scene_ref", value, token)
+                put("scene_ref_external", False, token)
             elif key == "angleanchor" and value.lower() == "nearest":
                 put("angle_anchor_mode", "nearest", token)
             elif key in {"angleanchor", "camerarotate", "subjectrotate"}:
@@ -245,7 +281,7 @@ def parse(text: str) -> dict[str, Any]:
                     raise CineLockError(
                         f"Angle value must be numeric degrees: {token}"
                     ) from exc
-                if degrees < -180 or degrees > 180:
+                if not -180 <= degrees <= 180:
                     raise CineLockError(
                         f"Angle value must be between -180 and 180 degrees: {token}"
                     )
@@ -263,6 +299,12 @@ def parse(text: str) -> dict[str, Any]:
                 "Report it to the user instead of discarding it."
             )
 
+    if result["targets"] and "refine" not in result["generation_modes"]:
+        raise CineLockError("/target requires /refine or /refineonly")
+    if len(result["characters"]) > 1 and (
+        result["targets"] or result["regional_overrides"] or result["character_type"]
+    ):
+        raise CineLockError("Use per-character registries for multi-character settings")
     if explicit_keep_expression and result["expression"]:
         raise CineLockError(
             "Conflicting expression: /keepexpression locks the reference expression, "
@@ -303,103 +345,48 @@ def parse(text: str) -> dict[str, Any]:
     return result
 
 
-def _reference_items(character: dict[str, Any]) -> list[dict[str, Any]]:
-    items: list[dict[str, Any]] = []
-    references = character.get("references") or {}
-    if isinstance(references, dict):
-        for role, value in references.items():
-            if isinstance(value, dict):
-                items.append({"role": role, **value})
-            elif isinstance(value, str):
-                items.append({"role": role, "path": value, "status": "unknown"})
-    return items
-
-
-def load_character(path: str | Path) -> dict[str, Any]:
-    file_path = Path(path).expanduser()
-    if not file_path.is_absolute():
-        file_path = HOME / file_path
-    try:
-        data = json.loads(file_path.read_text(encoding="utf-8"))
-    except FileNotFoundError as exc:
-        raise CineLockError(f"Character registry not found: {file_path}") from exc
-    except json.JSONDecodeError as exc:
-        raise CineLockError(f"Character registry is not valid JSON: {file_path}: {exc}") from exc
-    if not isinstance(data, dict):
-        raise CineLockError(f"Character registry must be a JSON object: {file_path}")
-    data["_registry_path"] = str(file_path)
-    return data
-
-
-def validate_character(character: dict[str, Any]) -> dict[str, Any]:
-    errors: list[str] = []
-    warnings: list[str] = []
-    for field in ("character_id", "identity_version", "approval_status", "references"):
-        if not character.get(field):
-            errors.append(f"Missing required field: {field}")
-    if character.get("approval_status") not in {
-        "approved",
-        "locked",
-        "draft",
-        "draft_mapping_pending_user_approval",
-    }:
-        warnings.append(f"Unrecognized approval_status: {character.get('approval_status')!r}")
-
-    checked: list[dict[str, Any]] = []
-    for item in _reference_items(character):
-        path_value = item.get("path")
-        if not path_value:
-            errors.append(f"Reference {item.get('role')!r} has no path")
-            continue
-        path = Path(str(path_value)).expanduser()
-        if not path.is_absolute():
-            path = HOME / path
-        exists = path.is_file()
-        provenance_type = item.get("provenance_type")
-        reference_status = item.get("reference_status")
-        if provenance_type is not None:
-            expected_status = REFERENCE_PROVENANCE.get(str(provenance_type))
-            if expected_status is None:
-                errors.append(
-                    f"Reference {item.get('role')!r} has unknown provenance_type "
-                    f"{provenance_type!r}."
-                )
-            elif reference_status != expected_status:
-                errors.append(
-                    f"Reference {item.get('role')!r} provenance_type {provenance_type!r} "
-                    f"requires reference_status {expected_status!r}, got {reference_status!r}."
-                )
-        checked.append(
-            {
-                "role": item.get("role"),
-                "path": str(path_value),
-                "status": item.get("status", "unknown"),
-                "provenance_type": provenance_type,
-                "reference_status": reference_status,
-                "exists": exists,
-                "bytes": path.stat().st_size if exists else None,
-            }
-        )
-        if not exists:
-            errors.append(f"Reference file missing: {path_value}")
-        if item.get("status") not in {"approved", "locked", "pose_outfit_only"}:
-            warnings.append(
-                f"Reference {item.get('role')!r} status is {item.get('status')!r}, "
-                "so it is not canonical until the user approves it."
-            )
-    return {
-        "character_id": character.get("character_id"),
-        "registry_path": character.get("_registry_path"),
-        "valid": not errors,
-        "errors": errors,
-        "warnings": warnings,
-        "references": checked,
-    }
-
-
 def _fmt_number(value: float | int) -> str:
     number = float(value)
     return str(int(number)) if number.is_integer() else str(number)
+
+
+def _regional_instructions(plan: dict[str, Any], parsed: dict[str, Any]) -> list[str]:
+    cid = plan["character_id"]
+    result = [
+        f"Use the assigned references for {cid} ({plan['character_type']}, {plan['lifecycle']}). "
+        "Apply each source only to its assigned features. Ignore incidental poses and backgrounds."
+    ]
+    if plan["character_type"] == "real":
+        result.append("Preserve documented traits. Leave unobserved anatomy unverified.")
+    else:
+        result.append("Use the approved fictional design references. Label any inferred details.")
+    for region, data in plan["regions"].items():
+        instruction = f"{cid} {region}: use {data['role']}"
+        if data["exclusive"]:
+            instruction += " exclusively. Never average or substitute other sources for this region"
+        result.append(instruction + ".")
+    locked = sorted(r for r in plan["regions"] if plan["approval"][r] == "locked")
+    if locked:
+        result.append(f"Preserve locked regions of {cid}: " + ", ".join(locked) + ".")
+    anatomy = plan.get("anatomy")
+    if anatomy and parsed["framing"] != "closeup":
+        facts = []
+        if anatomy.get("body_type"):
+            facts.append(anatomy["body_type"].replace("_", " "))
+        for key, unit in (("height_cm", "cm"), ("weight_kg", "kg")):
+            if anatomy.get(key):
+                facts.append(f"{key.split('_')[0]} {anatomy[key]} {unit}")
+        for key, value in sorted(anatomy.get("measurements_cm", {}).items()):
+            if value is not None:
+                facts.append(f"{key.replace('_', ' ')} {value} cm")
+        for key, value in anatomy["ratios"].items():
+            facts.append(f"{key.replace('_', '-')} ratio {value:g}")
+        if facts:
+            result.append(
+                f"{cid} proportion guide: " + ", ".join(facts) +
+                ". The assigned visual reference takes priority over numerical targets."
+            )
+    return result
 
 
 def compile_prompt(
@@ -409,62 +396,37 @@ def compile_prompt(
     reference_roles: list[str] | None = None,
 ) -> dict[str, Any]:
     characters = characters or []
-    selected_roles = set(reference_roles or [])
-    if selected_roles:
-        available_roles = {
-            str(item.get("role"))
-            for character in characters
-            for item in _reference_items(character)
-        }
-        unknown_roles = sorted(selected_roles - available_roles)
-        if unknown_roles:
-            raise CineLockError(
-                "Unknown reference role(s): " + ", ".join(unknown_roles)
-            )
+    plans, reference_files = registry.resolve_characters(parsed, characters, reference_roles)
     canonical_ref = parsed.get("canonical_ref")
-    if canonical_ref and canonical_ref != "primary" and characters:
-        available_roles = {
-            str(item.get("role"))
-            for character in characters
-            for item in _reference_items(character)
-        }
-        if canonical_ref not in available_roles:
-            raise CineLockError(f"Unknown canonical reference role: {canonical_ref}")
-        if selected_roles and canonical_ref not in selected_roles:
-            raise CineLockError(
-                f"Canonical reference role {canonical_ref!r} must be attached "
-                "with --reference-role before compiling."
-            )
     brief = " ".join(part for part in [brief_override, parsed.get("brief")] if part).strip()
     sentences: list[str] = []
 
-    if brief:
+    if {"preserve", "refine"}.intersection(parsed["generation_modes"]):
+        sentences.append("Edit the supplied canvas." + (f" Requested change: {brief}." if brief else ""))
+    elif brief:
         sentences.append(f"Create a photorealistic cinematic image of this scene: {brief}.")
     else:
         sentences.append("Create a photorealistic cinematic portrait.")
 
-    reference_files: list[dict[str, Any]] = []
-    for character in characters:
-        name = (character.get("profile") or {}).get("name") or character.get("character_id")
-        roles = []
-        for item in _reference_items(character):
-            if selected_roles and str(item.get("role")) not in selected_roles:
-                continue
-            if item.get("status") in {"approved", "locked", "pose_outfit_only"}:
-                roles.append(str(item.get("role")))
-                reference_files.append(
-                    {
-                        "character_id": character.get("character_id"),
-                        "role": item.get("role"),
-                        "path": item.get("path"),
-                        "status": item.get("status"),
-                    }
-                )
-        role_text = f" ({', '.join(roles)})" if roles else ""
-        sentences.append(
-            f"Use the attached approved references for {name}{role_text} as the primary "
-            "identity anchor for that character. Do not redesign that character."
-        )
+    regional = any(plan["regions"] for plan in plans)
+    if not characters and parsed.get("character_type"):
+        sentences.append(f"Character type: {parsed['character_type']}.")
+    for character, plan in zip(characters, plans):
+        cid = plan["character_id"]
+        profile = character.get("profile") or {}
+        name = profile.get("name") or profile.get("display_name") or cid
+        refs = [r for r in reference_files if r["character_id"] == cid]
+        identity = [r["role"] for r in refs if r["purpose"] == "identity"]
+        if plan["regions"]:
+            sentences.extend(_regional_instructions(plan, parsed))
+        else:
+            sentences.append(
+                f"Use the approved identity references for {name} ({', '.join(identity)}). "
+                "Preserve the character's design."
+            )
+        for ref in refs:
+            if ref["purpose"] == "pose_outfit":
+                sentences.append(f"Use {cid}/{ref['role']} only for pose and wardrobe.")
         for note in character.get("likeness_notes") or []:
             sentences.append(str(note).rstrip(".") + ".")
 
@@ -477,6 +439,16 @@ def compile_prompt(
         "accessories": "accessories and their placement",
         "expression": "reference expression",
     }
+    if any(registry.overlaps("body", target) for target in parsed.get("targets", [])):
+        lock_labels["body"] = "body proportions outside the targeted regions"
+    for plan in plans:
+        preserve = [
+            label for key, label in lock_labels.items()
+            if plan["locks"].get(key) and not parsed["locks"].get(key)
+            and not (key == "expression" and parsed.get("expression"))
+        ]
+        if preserve:
+            sentences.append(f"For {plan['character_id']}, preserve " + ", ".join(preserve) + ".")
     locked = [
         lock_labels[key]
         for key, enabled in (parsed.get("locks") or {}).items()
@@ -491,7 +463,9 @@ def compile_prompt(
         )
 
     controls = parsed.get("identity_controls") or {}
-    if canonical_ref:
+    if canonical_ref and regional:
+        sentences.append("Use the regional assignments as the authority for each visible feature.")
+    elif canonical_ref:
         role_text = (
             "the attached primary canonical reference"
             if canonical_ref == "primary"
@@ -542,6 +516,15 @@ def compile_prompt(
             "Prevent facial identity drift: if scene aesthetics conflict with the "
             "reference identity, identity wins."
         )
+    for key, instruction in {
+        "anatomylock": "Preserve the established anatomy through changes in pose, outfit and viewpoint.",
+        "proportionlock": "Keep shoulder, torso, waist, hip and limb proportions consistent.",
+        "skeletonlock": "Keep skeletal proportions and joint placement consistent as the pose changes.",
+        "volumelock": "Preserve body volume while allowing natural movement and fabric compression.",
+        "nobodyreshape": "Do not slim, enlarge, reshape or idealize the body.",
+    }.items():
+        if controls.get(key):
+            sentences.append(instruction)
     modes = parsed.get("generation_modes") or []
     if "generate" in modes:
         sentences.append(
@@ -555,7 +538,13 @@ def compile_prompt(
             "Preserve the current environment, wardrobe, lighting, composition, and "
             "every attribute not explicitly requested to change."
         )
-    if "refine" in modes:
+    if parsed.get("targets"):
+        sentences.append(
+            "Refine only these regions: " + ", ".join(parsed["targets"]) +
+            ". Use their assigned references to correct the selected features. "
+            "Keep every other region, wardrobe, camera, lighting and background unchanged."
+        )
+    elif "refine" in modes:
         sentences.append(
             "Refinement Mode: perform micro-level facial refinement rather than "
             "general character reconstruction. Refine only facial details that deviate "
@@ -604,7 +593,7 @@ def compile_prompt(
             "Do not reinterpret, normalize, beautify, or idealize facial features; "
             "reference fidelity takes priority over aesthetic enhancement."
         )
-    if controls.get("refineonly"):
+    if controls.get("refineonly") and not parsed.get("targets"):
         sentences.append(
             "Correct only the named or visibly deviating details. Do not regenerate "
             "or redesign the whole image when reference-guided editing is supported."
@@ -625,7 +614,7 @@ def compile_prompt(
         scene_role = parsed["scene_ref"]
         sentences.append(
             "Use the attached scene image only as a scene reference"
-            + ("" if scene_role == "primary" else f" with role {scene_role}")
+            + ("" if parsed.get("scene_ref_external") else f" with role {scene_role}")
             + " for environment, props, wardrobe context, and lighting. It must not "
             "replace the canonical identity reference, because repeatedly promoting "
             "generated outputs can cause cumulative drift."
@@ -643,25 +632,28 @@ def compile_prompt(
     }
     if parsed.get("orientation"):
         sentences.append(orientation_text[parsed["orientation"]] + ".")
-    if controls.get("multiviewlock") or parsed.get("angle_anchor_mode") == "nearest":
+    if regional and (controls.get("multiviewlock") or parsed.get("angle_anchor_mode")
+                     or parsed.get("angle_anchor_degrees") is not None):
+        sentences.append("Use the resolved view-specific roles within their assigned regions.")
+    elif controls.get("multiviewlock") or parsed.get("angle_anchor_mode") == "nearest":
         sentences.append(
             "Reference-first, prompt-second: prioritize the visual reference matching the "
             "requested camera angle before relying on textual identity instructions."
         )
-    if controls.get("multiviewlock"):
+    if not regional and controls.get("multiviewlock"):
         sentences.append(
             "Multi-view identity anchoring: use the attached front, three-quarter, and "
             "side-angle canonical references together. The front reference anchors identity; "
             "angle-specific references anchor unseen geometry. Do not treat a generated "
             "profile as canonical."
         )
-    if parsed.get("angle_anchor_mode") == "nearest":
+    if not regional and parsed.get("angle_anchor_mode") == "nearest":
         sentences.append(
             "Select the attached canonical reference whose face angle is nearest to the "
             "requested camera angle as the primary geometry anchor, while retaining the "
             "front reference for identity."
         )
-    if parsed.get("angle_anchor_degrees") is not None:
+    if not regional and parsed.get("angle_anchor_degrees") is not None:
         sentences.append(
             f"Prioritize the canonical reference closest to "
             f"{_fmt_number(parsed['angle_anchor_degrees'])} degrees for profile geometry, "
@@ -761,6 +753,15 @@ def compile_prompt(
     )
 
     capability_notes = []
+    if regional or controls.get("anatomycheck") or parsed["locks"]["body"]:
+        capability_notes.append(
+            "Region locks and measurements are guidance. Verify visible proportions manually. "
+            "Exact dimensions and unchanged pixels require independent evidence."
+        )
+    if controls.get("referencecheck"):
+        capability_notes.append(
+            "Selected paths and roles checked locally. Confirm actual attachments before generation."
+        )
     if parsed.get("focal_length_mm") or parsed.get("aperture") or parsed.get("iso"):
         capability_notes.append(
             "Lens, aperture, and ISO are visual simulations in prose unless the provider "
@@ -786,13 +787,15 @@ def compile_prompt(
             "These commands are semantic instructions, not a native face lock or a "
             "guarantee of exact identity preservation."
         )
-    if controls.get("multiviewlock"):
+    if controls.get("multiviewlock") and not regional:
         capability_notes.append(
             "Multi-view anchoring requires actual angle-specific references to be attached. "
             "Without an authentic profile reference, classify a generated profile as an "
             "unverified reconstruction rather than strict identity preservation."
         )
     if parsed.get("scene_ref"):
+        if parsed.get("scene_ref_external") or not characters:
+            capability_notes.append("Attach the scene image manually before generation.")
         capability_notes.append(
             "The scene reference supports environment and continuity only. Keep the "
             "original canonical reference as the identity source to avoid cumulative drift."
@@ -828,7 +831,21 @@ def compile_prompt(
             "signature expression familiarity: smile openness, visible teeth, cheek lift, eye warmth, and lip contours",
         ]
 
+    if controls.get("anatomycheck") or controls.get("identitycheck"):
+        post_generation_check.extend([
+            "body proportions, posture, skeletal alignment, hands and limb anatomy where visible",
+            "silhouette and volume allowing for pose, perspective and fabric compression",
+            "mark hidden anatomy and exact dimensions not-verifiable without independent evidence",
+        ])
+    for plan in plans:
+        for region, data in plan["regions"].items():
+            action = "preserve lock" if plan["approval"][region] == "locked" else "compare"
+            post_generation_check.append(
+                f"{plan['character_id']} {region}: {action} against {data['role']}"
+            )
+
     return {
+        "character_plans": plans,
         "prompt": " ".join(sentences),
         "normalized": parsed,
         "reference_files": reference_files,
@@ -866,17 +883,13 @@ def build_manifest(
     model: str | None,
     approval_status: str,
 ) -> dict[str, Any]:
-    output_path = Path(output_file).expanduser()
-    if not output_path.is_absolute():
-        output_path = HOME / output_path
+    output_path = Path(output_file).expanduser().absolute()
     if not output_path.is_file():
         raise CineLockError(f"Output file not found: {output_path}")
 
     references = []
     for item in compiled.get("reference_files") or []:
-        path = Path(str(item["path"])).expanduser()
-        if not path.is_absolute():
-            path = HOME / path
+        path = Path(str(item["path"])).expanduser().absolute()
         references.append(
             {
                 **item,
@@ -886,7 +899,8 @@ def build_manifest(
         )
 
     return {
-        "manifest_version": "1.6.0",
+        "manifest_version": VERSION,
+        "character_plans": compiled.get("character_plans", []),
         "provider": provider,
         "model": model,
         "scene": parsed.get("scene"),
@@ -916,8 +930,102 @@ def build_manifest(
     }
 
 
+def _public_registry(character: dict[str, Any]) -> dict[str, Any]:
+    return {key: value for key, value in character.items() if not key.startswith("_")}
+
+
+def _open_export(path: str, flags: int) -> int:
+    """Restrict access at creation on POSIX and preserve the exclusive open flags."""
+    return os.open(path, flags, 0o600)
+
+
+def export_package(character: dict[str, Any], destination: str | Path) -> dict[str, Any]:
+    """Build an unencrypted local ZIP with the mapped source assets only."""
+    if not registry.modern(character):
+        raise CineLockError("Export requires a 1.7.0 registry")
+    compiled = compile_prompt(parse("/strictidentity /referencecheck /anatomycheck"), [character])
+    portable = _public_registry(character)
+    mapping = character["regional_references"]
+    roles = {r for rule in mapping.values() for r in [rule["primary"], *rule.get("supporting", [])]}
+    index = {i["role"]: i for i in registry.reference_items(character)}
+    entries, assets = [], {}
+    for role in sorted(roles):
+        item = index[role]
+        path = registry.asset_path(character, item)
+        if not path.is_file() or path.suffix.lower() not in {".png", ".jpg", ".jpeg", ".webp", ".avif"}:
+            raise CineLockError(f"Missing or unsupported package image for {role}")
+        name = f"references/{len(entries) + 1:02d}-{role}{path.suffix.lower()}"
+        assets[name] = path
+        entries.append({**item, "path": name})
+    portable["references"] = entries
+    manifest = {
+        "package_version": VERSION, "character_id": character["character_id"],
+        "identity_version": character["identity_version"], "lifecycle": character["lifecycle"],
+        "files": {},
+    }
+
+    def encode(data):
+        return json.dumps(data, ensure_ascii=False, indent=2, allow_nan=False) + "\n"
+
+    guide = "\n".join(f"{item['role']} = {item['path']}" for item in entries)
+    documents = {
+        "identity.json": encode(portable),
+        "reference-map.json": encode(mapping),
+        "prompt.txt": guide + "\n\n" + compiled["prompt"] + "\n",
+        "README.md": (
+            "# CineLock character package\n\n"
+            "This ZIP is unencrypted. Review images and metadata before sharing. "
+            "Keep the folder layout intact.\n\n"
+            "For a text agent, attach the named images, paste prompt.txt and describe your shot. "
+            "If an exclusive source is unavailable for a visible region, report it and stop. "
+            "Use identity.json with CineLock for shot-specific selection and review. "
+            "Reference-map.json is a snapshot of the mapping. Review all results manually.\n"
+        ),
+    }
+    output = Path(destination).expanduser()
+    with open(output, "xb", opener=_open_export) as stream:
+        try:
+            with zipfile.ZipFile(stream, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+                for name, value in documents.items():
+                    data = value.encode("utf-8")
+                    archive.writestr(name, data)
+                    manifest["files"][name] = hashlib.sha256(data).hexdigest()
+                for name, path in assets.items():
+                    digest = hashlib.sha256()
+                    with path.open("rb") as source, archive.open(name, "w") as target:
+                        for chunk in iter(lambda: source.read(1024 * 1024), b""):
+                            target.write(chunk)
+                            digest.update(chunk)
+                    manifest["files"][name] = digest.hexdigest()
+                archive.writestr("manifest.json", encode(manifest))
+        except Exception:
+            stream.close()
+            output.unlink(missing_ok=True)
+            raise
+    return manifest
+
+
+def _write_review(character: dict[str, Any], out: str | None) -> None:
+    updated = _public_registry(character)
+    if out:
+        destination = Path(out).expanduser()
+        if destination.parent.resolve() != Path(character["_registry_path"]).parent:
+            updated["references"] = [
+                {**item, "path": os.path.relpath(registry.asset_path(character, item), destination.parent)}
+                for item in registry.reference_items(character)
+            ]
+    payload = json.dumps(updated, indent=2, ensure_ascii=False, allow_nan=False)
+    if out:
+        with destination.open("x", encoding="utf-8") as stream:
+            stream.write(payload + "\n")
+        print(destination)
+    else:
+        print(payload)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="CineLock local DSL tools")
+    parser.add_argument("--version", action="version", version=VERSION)
     subparsers = parser.add_subparsers(dest="command", required=True)
 
     parse_parser = subparsers.add_parser("parse", help="Parse a brief plus CineLock commands")
@@ -931,6 +1039,17 @@ def main(argv: list[str] | None = None) -> int:
 
     validate_parser = subparsers.add_parser("validate", help="Validate character registry files")
     validate_parser.add_argument("character_files", nargs="+")
+
+    review_parser = subparsers.add_parser("review", help="Record an explicit human decision on a copy")
+    review_parser.add_argument("character_file")
+    review_parser.add_argument("--stage", choices=tuple(registry.TRANSITIONS))
+    review_parser.add_argument("--lock", type=registry.regions, action="extend", default=[])
+    review_parser.add_argument("--reopen", type=registry.regions, action="extend", default=[])
+    review_parser.add_argument("--out", help="New JSON file (default: stdout)")
+
+    export_parser = subparsers.add_parser("export", help="Export mapped references in an unencrypted local ZIP")
+    export_parser.add_argument("character_file")
+    export_parser.add_argument("--out", required=True, help="New ZIP file")
 
     manifest_parser = subparsers.add_parser("manifest", help="Build a production manifest")
     manifest_parser.add_argument("text")
@@ -965,6 +1084,15 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps(results, indent=2, ensure_ascii=False))
             if not all(result["valid"] for result in results):
                 return 1
+        elif args.command == "review":
+            updated = review_character(
+                load_character(args.character_file), stage=args.stage,
+                lock=tuple(args.lock), reopen=tuple(args.reopen),
+            )
+            _write_review(updated, args.out)
+        elif args.command == "export":
+            export_package(load_character(args.character_file), args.out)
+            print(args.out)
         elif args.command == "manifest":
             parsed = parse(args.text)
             characters = [load_character(path) for path in args.character_file]
@@ -983,14 +1111,12 @@ def main(argv: list[str] | None = None) -> int:
             text = json.dumps(manifest, indent=2, ensure_ascii=False)
             if args.out:
                 out_path = Path(args.out).expanduser()
-                if not out_path.is_absolute():
-                    out_path = HOME / out_path
                 out_path.parent.mkdir(parents=True, exist_ok=True)
                 out_path.write_text(text + "\n", encoding="utf-8")
                 print(str(out_path))
             else:
                 print(text)
-    except CineLockError as exc:
+    except (CineLockError, OSError) as exc:
         print(f"cinelock: {exc}", file=sys.stderr)
         return 2
     return 0

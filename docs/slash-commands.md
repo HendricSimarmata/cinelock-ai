@@ -57,7 +57,7 @@ Evaluate four consistency types separately:
 
 The original approved reference remains the canonical identity reference. A generated scene image may be a scene reference, but it must not replace the canonical reference without explicit user approval; repeatedly promoting generated outputs causes cumulative drift. Do not over-refine one image when the next useful test is camera-angle robustness.
 
-- `/sceneref` or `/sceneref:<role>` marks an attached generated image as scene reference only.
+- `/sceneref` requests a manually supplied scene. With a loaded registry, `/sceneref:<role>` selects a separate scene attachment. Use `/sceneref:ID:role` to disambiguate shared names. See [scene references](regional-approval.md#scene-references).
 - `/keepscene` preserves environment, props, wardrobe context, lighting direction, and spatial relationships.
 - `/continuity` preserves character, expression, scene, wardrobe, accessories, props, lighting, and screen direction across shots.
 - `/front`, `/threequarter`, and `/sideprofile` set subject orientation independently of camera height. Conflicting orientations need clarification.
@@ -140,3 +140,21 @@ For a couple shot:
 ```text
 Two characters walk together /character:CHR-001 /character:CHR-002 /keepidentity /lensa35mm /f2.8 /fullbody /eyelevel /softlight /cinematic /16:9
 ```
+
+## Regional reference priority and approval (v1.7.0)
+
+See [regional lock inheritance](regional-approval.md#regional-lock-inheritance) for parent and child protection. The [registry and lifecycle contract](regional-approval.md) covers source selection, migration and worked examples.
+
+| Command | Effect |
+| --- | --- |
+| `/charactertype:real`, `/charactertype:fictional` | Declare intent in prompt-only mode or assert the type of one loaded registry. |
+| `/anatomylock`, `/proportionlock`, `/skeletonlock`, `/volumelock` | Enable the body lock with a specific preservation instruction. |
+| `/nobodyreshape` | Avoid automatic slimming, reshaping, enlargement or idealization. |
+| `/regionref:waist=REF-05` | Use a shot-specific role on one mapped region. |
+| `/exclusive:chest=REF-01` | Use one role exclusively for a mapped region. A conflicting existing exclusive mapping fails. |
+| `/refineonly /target:waist,hips` | Edit only the named unlocked regions. A target needs refinement mode and a loaded registry. |
+| `/preservelocked` | Require a regional registry. Region locks apply automatically even if this flag is omitted. |
+| `/referencecheck` | Check locally selected references at compile time. Confirm provider attachments separately. |
+| `/anatomycheck` | Include anatomical review criteria and verification limits. |
+
+When any region is locked, refinement needs explicit targets. Use the local `review` command to record a human decision. Slash commands never approve or reopen regions.

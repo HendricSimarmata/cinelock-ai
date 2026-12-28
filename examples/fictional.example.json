@@ -1,0 +1,110 @@
+{
+  "schema_version": "1.7.0",
+  "character_id": "DEMO-001",
+  "identity_version": "1.0.0",
+  "character_type": "fictional",
+  "lifecycle": "calibrating",
+  "profile": {
+    "display_name": "Fictional demo"
+  },
+  "anatomy": {
+    "measurement_source": "fictional_design",
+    "body_type": "soft_athletic_hourglass",
+    "height_cm": 165,
+    "weight_kg": 61,
+    "measurements_cm": {
+      "bust": 96,
+      "underbust": 76,
+      "waist": 70,
+      "hips": 100,
+      "shoulder_width": 39,
+      "upper_arm": 28,
+      "thigh": 57,
+      "calf": 35,
+      "neck": 32
+    }
+  },
+  "locks": {
+    "body": false,
+    "hair": true
+  },
+  "references": [
+    {
+      "role": "REF-01",
+      "path": "references/torso.jpg",
+      "status": "approved",
+      "provenance_type": "approved_ai_generation",
+      "reference_status": "approved_production_reference"
+    },
+    {
+      "role": "REF-02",
+      "path": "references/eyes.jpg",
+      "status": "approved",
+      "provenance_type": "approved_ai_generation",
+      "reference_status": "approved_production_reference"
+    },
+    {
+      "role": "REF-03",
+      "path": "references/profile.jpg",
+      "status": "approved",
+      "provenance_type": "approved_ai_generation",
+      "reference_status": "approved_production_reference",
+      "angle_degrees": 90
+    },
+    {
+      "role": "REF-04",
+      "path": "references/smile.jpg",
+      "status": "approved",
+      "provenance_type": "approved_ai_generation",
+      "reference_status": "approved_production_reference"
+    },
+    {
+      "role": "REF-05",
+      "path": "references/front.jpg",
+      "status": "approved",
+      "provenance_type": "approved_ai_generation",
+      "reference_status": "approved_production_reference",
+      "angle_degrees": 0
+    }
+  ],
+  "regional_references": {
+    "face": {
+      "primary": "REF-05",
+      "supporting": [
+        "REF-02"
+      ]
+    },
+    "eyes": {
+      "primary": "REF-02",
+      "supporting": [
+        "REF-05"
+      ]
+    },
+    "facial_profile": {
+      "primary": "REF-03"
+    },
+    "smile": {
+      "primary": "REF-04"
+    },
+    "chest": {
+      "primary": "REF-01",
+      "exclusive": true,
+      "conflict_policy": "visual_first"
+    },
+    "waist": {
+      "primary": "REF-05"
+    },
+    "hips": {
+      "primary": "REF-05"
+    }
+  },
+  "approval": {
+    "face": "locked",
+    "eyes": "locked",
+    "facial_profile": "locked",
+    "smile": "locked",
+    "chest": "locked",
+    "waist": "calibrating",
+    "hips": "calibrating"
+  }
+}

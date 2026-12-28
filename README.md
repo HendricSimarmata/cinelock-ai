@@ -4,11 +4,29 @@
 
 > It all started with a single slash command. Nobody planned to build a framework. Curiosity did the rest.
 
-![Status](https://img.shields.io/badge/status-experimental-orange) ![Specification](https://img.shields.io/badge/specification-v1.6.0-blue) ![Approach](https://img.shields.io/badge/approach-reference--first-informational)
+![Status](https://img.shields.io/badge/status-experimental-orange) ![Specification](https://img.shields.io/badge/specification-v1.7.0-blue) ![Approach](https://img.shields.io/badge/approach-reference--first-informational)
 
 CineLock AI is an experimental, model-agnostic framework specification for **AI Character Consistency & Cinematic Production**. It combines reference management, cinematic instructions, selective refinement, continuity testing, and human acceptance criteria to guide image and video generation workflows.
 
 The goal is not merely to generate beautiful images. It is to preserve a recognizable character across scenes, viewpoints, expressions, and production conditions.
+
+## v1.7.0 — Regional references and character approval
+
+CineLock now keeps the reference for each feature separate from the reviewer's decision about that feature. A character can have an approved face and chest while the waist and hips are still being adjusted.
+
+- Assign real or fictional characters their own sources, measurements and regional rules.
+- Lock accepted regions during calibration. A conflicting source or an edit to a locked region stops compilation.
+- Track draft, calibration, validation, lock and production stages. Export a local package for another agent.
+
+**Export privacy** — The ZIP is unencrypted and contains original reference files and metadata. Check the contents and use a secure channel before sharing it.
+
+Try the parser locally with Python 3.10 or newer. No image assets are needed for this step.
+
+```bash
+python3 src/cinelock.py parse "/character:DEMO-001 /refineonly /target:waist,hips /preservelocked"
+```
+
+Follow the [worked example](docs/regional-approval.md) for compilation, partial approval and export. The [real](examples/real.example.json) and [fictional](examples/fictional.example.json) registries use placeholder paths. Supply authorized local images before validating them.
 
 ## Project Origin: The Accidental Research Project
 
@@ -79,7 +97,7 @@ flowchart TD
     J --> E
 ```
 
-This diagram describes a proposed workflow, not an implemented software pipeline.
+The local tools implement selection, instruction composition and review records. Generation and visual review require an external provider and a reviewer.
 
 | Layer | Responsibility |
 | --- | --- |
@@ -113,7 +131,7 @@ No installation is required to try the prompt-based workflow. Provide the agent 
 /frontview
 /lensa85mm /f1.4 /iso100
 /eyelevel /softlight /cinematic
-/signatureexpression:smile
+/signatureexpression
 /nobeautify /noreinterpret
 /4k
 ```
@@ -133,8 +151,8 @@ These commands are semantic conventions, not native Muse AI commands or guarante
 | `/angleanchor:nearest` | Prefer the closest available authentic viewpoint. |
 | `/microfacelock` | Request preservation of subtle facial details. |
 | `/smilelock`, `/eyelock`, `/dentallock` | Request preservation of specified visible features. |
-| `/signatureexpression:smile` | Request the approved familiar smile when appropriate. |
-| `/expressionanchor:canonical` | Guide expression using an authentic reference. |
+| `/signatureexpression` | Request the approved familiar smile when appropriate. |
+| `/target:waist,hips` | Limit refinement to the specified unlocked regions. |
 | `/frontview`, `/sideprofile` | Request a viewing angle. |
 | `/camerarotate:90`, `/subjectrotate:90` | Distinguish camera movement from subject rotation. |
 | `/keepoutfit`, `/keepaccessories`, `/keepscene` | Preserve selected continuity attributes. |
@@ -185,6 +203,7 @@ These version labels describe the evolution of the proposed specification, not v
 | v1.4.0 | Adaptive Multi-View Reference Anchoring |
 | v1.5.0 | Frontal Fidelity & Round-Trip Consistency |
 | v1.6.0 | Signature Expression & Perceptual Consistency |
+| v1.7.0 | Anatomical Consistency, Regional Reference Priority, Character Lifecycle & Partial Approval |
 
 ## Experimental Results: RCCT-001
 
@@ -213,14 +232,15 @@ This was not a blinded, controlled benchmark. Exact backend settings, seeds, and
 - [ ] Repeat tests independently and record failures as well as successes.
 - [ ] Test environment, wardrobe, lighting, expression, and optical changes independently.
 - [ ] Evaluate temporal continuity in image-to-video workflows.
-- [ ] Define backend capability adapters and a formal DSL parser if implementation proceeds.
+- [x] Implement local DSL parsing, regional resolution, review and package export.
+- [ ] Verify provider adapters and conduct visual tests across agents.
 - [ ] Establish reproducible evaluation protocols and publish consent-cleared examples.
 
 ## Responsible Use and Limitations
 
 Use character photographs only with appropriate permission. Respect privacy and consent, especially when generating new scenes involving real people. Do not publish personal reference photographs or generated likenesses without authorization. Clearly disclose synthetic imagery where appropriate.
 
-CineLock AI is currently a research specification and prompt workflow. It does not itself implement facial embeddings, 3D reconstruction, identity conditioning, pixel masks, or a generation engine. It cannot guarantee identity preservation. Backend support must be verified individually.
+CineLock AI includes an experimental specification and local command-line tools. It does not itself implement facial embeddings, 3D reconstruction, identity conditioning, pixel masks, or a generation engine. It cannot guarantee identity preservation. Backend support must be verified individually.
 
 ## Contributing
 
@@ -236,14 +256,16 @@ These credits describe participation in the exploratory workflow and do not impl
 
 ## Repository Contents
 
-- `docs/specification.md` — the original CineLock AI specification.
+- `docs/specification.md` — CineLock AI specification and implementation status.
+- `docs/regional-approval.md` — the v1.7.0 registry, selection, lifecycle and review contract.
 - `docs/slash-commands.md` — command reference and examples.
 - `docs/character-consistency.md` — reference selection, provenance, and continuity guidance.
 - `docs/cinematography.md` — photographic instruction guidance.
 - `docs/quality-control.md` — visual review criteria.
 - `docs/research-notes.md` — exploratory findings and RCCT summary.
 - `src/cinelock.py` — local DSL parser, prompt compiler, registry validator, and manifest builder.
-- `tests/test_cinelock.py` — local unit tests.
+- `src/cinelock_registry.py` — validation, lifecycle transitions and regional source selection.
+- `tests/` — local DSL, registry, review, manifest and export tests.
 - `examples/` — generic character registry and command examples.
 - `skill/` — reusable CineLock skill instructions.
 

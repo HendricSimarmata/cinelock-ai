@@ -50,3 +50,10 @@ Record these fields for an approved production shot.
 - Approval status and who approved it.
 
 Do not log secrets or unnecessary personal data. A manifest describes one production shot. It does not promote its output to a canonical reference.
+
+## Regional acceptance (v1.7.0)
+
+- Compare the visible regions listed in each compiled character plan with their assigned reference roles. Confirm exclusive sources and flag any unauthorized substitutions.
+- Review the target regions separately from the locked regions. A successful waist correction still needs revision if the face or chest drifts.
+- Account for fabric tension, pose, soft tissue compression and perspective when reviewing silhouette. Mark hidden features and exact dimensions without independent evidence as not-verifiable.
+- Record explicit reviewer decisions through the [review workflow](regional-approval.md). Keep candidate, character and individual region approvals separate. A shot manifest records the compiled plan and an initially empty review for the operator to complete.
