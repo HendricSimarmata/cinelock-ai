@@ -215,7 +215,26 @@ Use the repository root as the working directory. Python 3.10 or newer supports 
 - `skill/SKILL.md` describes how a conversational agent should use the local tools.
 - `tests/` contains regression tests and workflow checks using temporary file stubs.
 
-Use `python3 src/cinelock.py --help` to inspect the local commands. Keep all AGENTS.md and skill documentation in English. Exclude private references, credentials, personal packages and output images from public repositories.
+### Repository rules
+
+- Write all `AGENTS.md` files and skill documentation in English.
+- Supply secrets only through environment variables. Never commit secrets or credentials to source control, including in configuration files or examples.
+- Exclude private references, biometric data, credentials, personal packages and generated outputs from public repositories by default.
+- Before distributing CineLock for reuse, the repository owner must choose a license and explicitly declare it in the repository. See the [license status](../README.md#license).
+
+### Skill metadata and discovery
+
+The instructions in [SKILL.md](../skill/SKILL.md) should follow Sections 2–9 of this specification. The repository keeps the skill name and description in [skill.yaml](../skill/skill.yaml). For runtimes that require YAML front matter in `SKILL.md`, adapt the `name` and `description` fields to the runtime's format and place them at the top of the installed copy. Check the runtime's discovery path and verify that it loads the skill.
+
+### Local parser scope
+
+Run `python3 src/cinelock.py --help` to list the commands. To inspect a shot without loading reference files, run this example from the repository root.
+
+```bash
+python3 src/cinelock.py parse "/character:CHR-001 /characterlock /lensa85mm /f1.4 /fullbody /9:16"
+```
+
+The parser returns JSON for a brief and [supported slash commands](slash-commands.md). It rejects unknown commands and conflicting settings such as `/fullbody /closeup`. Parsing alone does not validate the character registry, negotiate provider capabilities, call a provider or generate images.
 
 ## 12. Manifest and testing
 
