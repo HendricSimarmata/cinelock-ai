@@ -38,16 +38,34 @@ Both types allow approved or locked original photographs and non-generative crop
 
 For a real person, use `measured` or `user_provided` as the measurement source. Leave unknown values null. For a fictional design use `fictional_design` or `user_provided`. Positive numeric values are accepted in `height_cm`, `weight_kg` and `measurements_cm`. The last object accepts bust, underbust, waist, hips, shoulder_width, upper_arm, thigh, calf, neck and inseam. The compiler derives waist-to-hip and bust-to-hip ratios from supplied numbers. Never infer measurements of a real person from a photograph.
 
-Supported regions include face, eyes, brows, nose, lips, jaw, chin, facial_profile, ears, hair, skin, smile, eyewear, body, neck, shoulders, arms, hands, chest, waist, abdomen, hips, thighs, legs, calves and feet. A lock on face protects its mapped geometry including eyes and facial profile. Smile, hair, skin and eyewear have separate decisions. Body covers its anatomical subregions and legs cover thighs and calves. A broad edit that would touch a locked child fails as well.
+### Regional lock inheritance
+
+The compiler checks overlap between a target and each locked region. Locking a parent protects its children. Locking a child blocks edits to the parent that would also affect the child. Each approval entry keeps its own state.
+
+| Parent | Protected regions |
+| --- | --- |
+| `face` | eyes, brows, nose, lips, jaw, chin, facial_profile, ears |
+| `body` | neck, shoulders, arms, hands, chest, waist, abdomen, hips, thighs, legs, calves, feet |
+| `legs` | thighs, calves |
+
+Smile, hair, skin and eyewear are independent. A locked chest blocks a whole-body edit while an unlocked waist remains editable. Reopening the waist leaves every other approval intact. If the body itself is locked, the parent still blocks waist edits. Each region keeps its own source mapping.
+
+The fictional example leaves the conventional `locks.body` default off during calibration. For a targeted revision, a general body preservation instruction applies outside the requested regions. Regional approval locks still take precedence.
 
 ### Source selection
 
 1. Scope roles by character. When a role name is ambiguous, use `--reference-role ID:role`. Multi-character shots take their type and mappings from each registry. A single-character override cannot silently affect another character.
 2. Respect existing locks and exclusive sources. A shot can narrow a selection or redirect an unlocked non-exclusive region. A region outside the target list keeps its assigned source. A shot never changes the saved registry.
-3. A face close-up omits body roles and measurements. Other framing requests conservatively consider every mapped region. An explicit body target conflicts with a close-up.
+3. A face close-up omits body reference assignments and the structured anatomy block from the prompt, character plan and shot manifest. Other framing requests conservatively consider every mapped region. An explicit body target conflicts with a close-up.
 4. Intersect available files with the allowed roles. An exclusive mapping takes its primary alone. Missing that source for a visible region stops compilation. A non-exclusive mapping uses its primary followed by supporting roles in order. A region with no usable source fails.
 5. On facial geometry subregions, an angle anchor may select among eligible sources with `angle_degrees`. Nearest orientation uses unsigned 0, 45 or 90 degrees. A numeric angle uses signed circular distance. Ties keep declared order. The face identity role and exclusive assignments retain priority.
 6. The assigned visual reference takes precedence over conflicting numeric targets under `visual_first`. The output records each selected role and reason. The provider still controls how strongly it uses each image.
+
+### Scene references
+
+For a registered scene, add a separate entry in `references` with an approved or locked status. Keep it outside the character's regional mappings. Use `/sceneref:room` for a unique role or `/sceneref:DEMO-001:room` to select its owner. Include the scene when limiting the inputs with `--reference-role`. Unknown, ambiguous, excluded, missing or unapproved scene sources stop compilation.
+
+The attachment list and shot manifest mark the scene with `purpose: scene`. Attach the selected files when generating. Bare `/sceneref` and prompt-only requests without a registry rely on a manually supplied scene.
 
 ## Human review
 
@@ -83,12 +101,14 @@ Omitting `--out` prints a proposed registry to stdout. Review and export refuse 
 
 ## Portability and review limits
 
-Run this from the repository root to create a private character package.
+Run this from the repository root to create a local character package.
 
 ```bash
 python3 src/cinelock.py export characters/DEMO-001/production.json --out DEMO-001.zip
 ```
 
-The ZIP contains a rewritten `identity.json`, `reference-map.json`, a text prompt, a README, mapped primary and supporting images and a SHA-256 inventory in `manifest.json`. Supported image extensions are PNG, JPEG, WebP and AVIF. Unpack the ZIP and run `validate` against the included registry to check the paths again. Check all included images, metadata and notes before sharing. Keep references and private packages out of Git.
+The ZIP contains a rewritten `identity.json`, `reference-map.json`, a text prompt, a README, mapped primary and supporting images and a SHA-256 inventory in `manifest.json`. Supported image extensions are PNG, JPEG, WebP and AVIF. Unpack the ZIP and run `validate` against the included registry to check the paths again.
+
+**The ZIP is unencrypted.** The exporter requests owner-only permissions (`0600`) at creation on POSIX systems. Check the destination folder's access controls on Windows. Anyone with a readable copy can extract the images and metadata. Review the package before sharing and use a secure transfer channel. Keep references and packages out of Git.
 
 These tools only select files and compile instructions. They cannot verify the contents of an image, enforce a provider mask or measure a generated body. Check visible features against their assigned sources and report pass, fail or not-verifiable for each. A successful compilation, exported package or shot approval never advances the lifecycle.

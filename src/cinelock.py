@@ -30,7 +30,6 @@ review_character = registry.review_character
 REFERENCE_PROVENANCE = registry.REFERENCE_PROVENANCE
 LOCK_KEYS = registry.LOCK_KEYS
 VERSION = registry.VERSION
-HOME = Path.home()
 LOCK_COMMANDS = {
     "keepface": ("face",),
     "keephair": ("hair",),
@@ -124,6 +123,7 @@ def parse(text: str) -> dict[str, Any]:
         "continuity": False,
         "scene_lock": False,
         "scene_ref": None,
+        "scene_ref_external": None,
         "orientation": None,
         "angle_anchor_degrees": None,
         "angle_anchor_mode": None,
@@ -215,6 +215,7 @@ def parse(text: str) -> dict[str, Any]:
             result["scene_lock"] = True
         elif cmd == "sceneref":
             put("scene_ref", "primary", token)
+            put("scene_ref_external", True, token)
         elif cmd in ORIENTATIONS or cmd == "frontview":
             put("orientation", "front" if cmd == "frontview" else cmd, token)
         elif cmd in GENERATION_MODES:
@@ -270,6 +271,7 @@ def parse(text: str) -> dict[str, Any]:
                 put("canonical_ref", value, token)
             elif key == "sceneref":
                 put("scene_ref", value, token)
+                put("scene_ref_external", False, token)
             elif key == "angleanchor" and value.lower() == "nearest":
                 put("angle_anchor_mode", "nearest", token)
             elif key in {"angleanchor", "camerarotate", "subjectrotate"}:
@@ -366,7 +368,7 @@ def _regional_instructions(plan: dict[str, Any], parsed: dict[str, Any]) -> list
     locked = sorted(r for r in plan["regions"] if plan["approval"][r] == "locked")
     if locked:
         result.append(f"Preserve locked regions of {cid}: " + ", ".join(locked) + ".")
-    anatomy = plan["anatomy"]
+    anatomy = plan.get("anatomy")
     if anatomy and parsed["framing"] != "closeup":
         facts = []
         if anatomy.get("body_type"):
@@ -414,7 +416,7 @@ def compile_prompt(
         profile = character.get("profile") or {}
         name = profile.get("name") or profile.get("display_name") or cid
         refs = [r for r in reference_files if r["character_id"] == cid]
-        identity = [r["role"] for r in refs if r["status"] != "pose_outfit_only"]
+        identity = [r["role"] for r in refs if r["purpose"] == "identity"]
         if plan["regions"]:
             sentences.extend(_regional_instructions(plan, parsed))
         else:
@@ -423,7 +425,7 @@ def compile_prompt(
                 "Preserve the character's design."
             )
         for ref in refs:
-            if ref["status"] == "pose_outfit_only":
+            if ref["purpose"] == "pose_outfit":
                 sentences.append(f"Use {cid}/{ref['role']} only for pose and wardrobe.")
         for note in character.get("likeness_notes") or []:
             sentences.append(str(note).rstrip(".") + ".")
@@ -437,6 +439,8 @@ def compile_prompt(
         "accessories": "accessories and their placement",
         "expression": "reference expression",
     }
+    if any(registry.overlaps("body", target) for target in parsed.get("targets", [])):
+        lock_labels["body"] = "body proportions outside the targeted regions"
     for plan in plans:
         preserve = [
             label for key, label in lock_labels.items()
@@ -610,7 +614,7 @@ def compile_prompt(
         scene_role = parsed["scene_ref"]
         sentences.append(
             "Use the attached scene image only as a scene reference"
-            + ("" if scene_role == "primary" else f" with role {scene_role}")
+            + ("" if parsed.get("scene_ref_external") else f" with role {scene_role}")
             + " for environment, props, wardrobe context, and lighting. It must not "
             "replace the canonical identity reference, because repeatedly promoting "
             "generated outputs can cause cumulative drift."
@@ -790,6 +794,8 @@ def compile_prompt(
             "unverified reconstruction rather than strict identity preservation."
         )
     if parsed.get("scene_ref"):
+        if parsed.get("scene_ref_external") or not characters:
+            capability_notes.append("Attach the scene image manually before generation.")
         capability_notes.append(
             "The scene reference supports environment and continuity only. Keep the "
             "original canonical reference as the identity source to avoid cumulative drift."
@@ -877,17 +883,13 @@ def build_manifest(
     model: str | None,
     approval_status: str,
 ) -> dict[str, Any]:
-    output_path = Path(output_file).expanduser()
-    if not output_path.is_absolute():
-        output_path = output_path.absolute() if output_path.exists() else HOME / output_path
+    output_path = Path(output_file).expanduser().absolute()
     if not output_path.is_file():
         raise CineLockError(f"Output file not found: {output_path}")
 
     references = []
     for item in compiled.get("reference_files") or []:
-        path = Path(str(item["path"])).expanduser()
-        if not path.is_absolute():
-            path = HOME / path
+        path = Path(str(item["path"])).expanduser().absolute()
         references.append(
             {
                 **item,
@@ -932,8 +934,13 @@ def _public_registry(character: dict[str, Any]) -> dict[str, Any]:
     return {key: value for key, value in character.items() if not key.startswith("_")}
 
 
+def _open_export(path: str, flags: int) -> int:
+    """Restrict access at creation on POSIX and preserve the exclusive open flags."""
+    return os.open(path, flags, 0o600)
+
+
 def export_package(character: dict[str, Any], destination: str | Path) -> dict[str, Any]:
-    """Build an opt-in, local package with the mapped source assets only."""
+    """Build an unencrypted local ZIP with the mapped source assets only."""
     if not registry.modern(character):
         raise CineLockError("Export requires a 1.7.0 registry")
     compiled = compile_prompt(parse("/strictidentity /referencecheck /anatomycheck"), [character])
@@ -967,7 +974,8 @@ def export_package(character: dict[str, Any], destination: str | Path) -> dict[s
         "prompt.txt": guide + "\n\n" + compiled["prompt"] + "\n",
         "README.md": (
             "# CineLock character package\n\n"
-            "Review the included images and metadata before sharing. Keep the folder layout intact.\n\n"
+            "This ZIP is unencrypted. Review images and metadata before sharing. "
+            "Keep the folder layout intact.\n\n"
             "For a text agent, attach the named images, paste prompt.txt and describe your shot. "
             "If an exclusive source is unavailable for a visible region, report it and stop. "
             "Use identity.json with CineLock for shot-specific selection and review. "
@@ -975,7 +983,7 @@ def export_package(character: dict[str, Any], destination: str | Path) -> dict[s
         ),
     }
     output = Path(destination).expanduser()
-    with output.open("xb") as stream:
+    with open(output, "xb", opener=_open_export) as stream:
         try:
             with zipfile.ZipFile(stream, "w", compression=zipfile.ZIP_DEFLATED) as archive:
                 for name, value in documents.items():
@@ -1039,7 +1047,7 @@ def main(argv: list[str] | None = None) -> int:
     review_parser.add_argument("--reopen", type=registry.regions, action="extend", default=[])
     review_parser.add_argument("--out", help="New JSON file (default: stdout)")
 
-    export_parser = subparsers.add_parser("export", help="Export mapped references in a private ZIP")
+    export_parser = subparsers.add_parser("export", help="Export mapped references in an unencrypted local ZIP")
     export_parser.add_argument("character_file")
     export_parser.add_argument("--out", required=True, help="New ZIP file")
 

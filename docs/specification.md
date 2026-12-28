@@ -219,17 +219,19 @@ Use `python3 src/cinelock.py --help` to inspect the local commands. Keep all AGE
 
 ## 12. Manifest and testing
 
-Record provider/model version, reference asset IDs and hashes, character version, normalized commands, compiled prompt, actual output dimensions, supported seed if supplied, generation ID, review results, and approval status. Do not log secrets or unnecessary personal data.
+Record provider/model version, reference asset IDs and hashes, character version, normalized commands, compiled prompt, actual output dimensions, supported seed if supplied, generation ID, review results, and approval status. Resolve relative output paths from the working directory and report a missing file. Use an explicit absolute path to select a file elsewhere. Do not log secrets or unnecessary personal data.
 
 Acceptance tests: same reference across front/profile/full-body shots; changed lighting with unchanged identity; expression override without wardrobe drift; repeated scenes with consistent props; unknown command rejection; conflicting framing rejection; unsupported 4K disclosure; missing reference handling; failed review and bounded retry. Compare against a baseline using the same references without CineLock instructions. Use human reviewers and report observed failure rates, not invented accuracy claims.
 
 ## 13. Roadmap
 
-- Phase 1: Lite master instructions, canonical references, manual Muse AI testing.
-- Phase 2: Typed DSL parser, character registry, prompt compiler and tests.
-- Phase 3: Verified provider adapters and capability negotiation.
-- Phase 4: Continuity manifests, review tools and bounded regeneration.
-- Phase 5: Video keyframe workflow and temporal consistency evaluation.
+| Phase | Delivered through v1.7.0 | Remaining work |
+| --- | --- | --- |
+| 1. Lite workflow | Agent instructions, reference guidance and exploratory Muse AI trials | Repeat trials with recorded settings |
+| 2. Local tooling | DSL parser, registries, regional selection, prompt compiler and regression tests | Extend cross-provider validation |
+| 3. Providers | Capability notes in compiled output | Verify adapters and negotiate provider capabilities |
+| 4. Review and continuity | Shot manifests, manual lifecycle and regional approval tools, local export | Automate continuity state and bounded regeneration |
+| 5. Video | Keyframe and review guidance | Implement the keyframe workflow and evaluate temporal consistency |
 
 Maturity levels: prompt-only; reference anchoring; approved reference sheets; optional identity conditioning; automated continuity pipeline. These are qualitative levels, not accuracy percentages.
 

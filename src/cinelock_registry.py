@@ -342,6 +342,30 @@ def resolve_regions(parsed: Registry, character: Registry, index: Registry,
     return selected
 
 
+def _lookup_role(name: str, roles_by_id: Registry, label: str) -> tuple[str, str]:
+    matches = [(cid, role) for cid, roles in roles_by_id.items() for role in roles
+               if name in (role, f"{cid}:{role}")]
+    require(len(matches) == 1, f"Unknown or ambiguous {label}: {name}. Use ID:role.")
+    return matches[0]
+
+
+def _scene_source(parsed: Registry, characters: list[Registry],
+                  indexes: Registry, allowed: Registry) -> tuple[tuple[str, str] | None, Path | None]:
+    """A named scene belongs to one character's registry, but applies to the whole shot."""
+    name = parsed.get("scene_ref")
+    if not name or not characters or parsed.get("scene_ref_external"):
+        return None, None
+    cid, role = _lookup_role(name, allowed, "scene reference")
+    character = next(c for c in characters if c["character_id"] == cid)
+    item = indexes[cid][role]
+    require(item["status"] in ("approved", "locked")
+            and item.get("provenance_type") != "unapproved_ai_generation",
+            f"Unapproved scene reference: {name}")
+    path = asset_path(character, item)
+    require(path.is_file(), f"Missing scene reference: {name}")
+    return (cid, role), path
+
+
 def resolve_characters(parsed: Registry, characters: list[Registry],
                        reference_roles: list[str] | None) -> tuple[list[Registry], list[Registry]]:
     """Return role assignments and a deduplicated, character-scoped attachment plan."""
@@ -368,12 +392,10 @@ def resolve_characters(parsed: Registry, characters: list[Registry],
         indexes[c["character_id"]] = {item["role"]: item for item in items}
     allowed = {cid: set() if reference_roles else set(idx) for cid, idx in indexes.items()}
     for name in reference_roles or ():
-        owners = [(cid, role) for cid, index in indexes.items() for role in index
-                  if name in (role, f"{cid}:{role}")]
-        require(len(owners) == 1, f"Unknown or ambiguous reference role: {name}. Use ID:role.")
-        cid, role = owners[0]
+        cid, role = _lookup_role(name, indexes, "reference role")
         allowed[cid].add(role)
 
+    scene, scene_path = _scene_source(parsed, characters, indexes, allowed)
     plans, files = [], []
     for c in characters:
         cid = c["character_id"]
@@ -385,26 +407,39 @@ def resolve_characters(parsed: Registry, characters: list[Registry],
             "character_id": cid, "character_type": c.get("character_type"),
             "identity_version": c["identity_version"], "lifecycle": c.get("lifecycle"),
             "approval": deepcopy(c.get("approval", {})), "locks": deepcopy(c.get("locks", {})),
-            "regions": {}, "targets": list(parsed.get("targets", [])), "anatomy": {},
+            "regions": {}, "targets": list(parsed.get("targets", [])),
         }
         if modern(c):
             plan["regions"] = resolve_regions(parsed, c, index, available)
-            plan["anatomy"] = anatomy_for(c)
+            if parsed["framing"] != "closeup":
+                plan["anatomy"] = anatomy_for(c)
             chosen = {r["role"] for r in plan["regions"].values()}
         else:
-            chosen = {role for role in available if eligible(c, index[role])}
+            chosen = {role for role in available if (cid, role) != scene and eligible(c, index[role])}
             require(chosen, f"No approved identity reference available for {cid}")
-        require(parsed.get("scene_ref") == "primary" or parsed.get("scene_ref") not in chosen,
-                "Separate the scene reference from identity roles")
         canonical = parsed.get("canonical_ref")
         if canonical and canonical != "primary":
             require(canonical in chosen, f"Canonical role {canonical} must be selected and attached")
         if reference_roles or not modern(c):
             chosen.update(role for role in available if index[role]["status"] == "pose_outfit_only")
+        if scene and scene_path:
+            # Protect both the shot selection and any supporting or off-camera identity roles.
+            reserved = chosen.copy()
+            for rule in c.get("regional_references", {}).values():
+                reserved.add(rule["primary"])
+                reserved.update(rule.get("supporting", []))
+            for role in reserved:
+                candidate = asset_path(c, index[role])
+                require(not candidate.is_file() or not scene_path.samefile(candidate),
+                        "Separate the scene reference from identity and wardrobe roles")
+            if scene[0] == cid:
+                chosen.add(scene[1])
         for role in sorted(chosen):
             item = index[role]
+            purpose = "pose_outfit" if item["status"] == "pose_outfit_only" else "identity"
             files.append({
                 "character_id": cid, "role": role, "path": str(asset_path(c, item)),
+                "purpose": "scene" if scene == (cid, role) else purpose,
                 "status": item["status"], "provenance_type": item.get("provenance_type"),
                 "reference_status": item.get("reference_status"),
             })

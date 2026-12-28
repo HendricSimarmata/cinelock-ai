@@ -57,7 +57,7 @@ Evaluate four consistency types separately:
 
 The original approved reference remains the canonical identity reference. A generated scene image may be a scene reference, but it must not replace the canonical reference without explicit user approval; repeatedly promoting generated outputs causes cumulative drift. Do not over-refine one image when the next useful test is camera-angle robustness.
 
-- `/sceneref` or `/sceneref:<role>` marks an attached generated image as scene reference only.
+- `/sceneref` requests a manually supplied scene. With a loaded registry, `/sceneref:<role>` selects a separate scene attachment. Use `/sceneref:ID:role` to disambiguate shared names. See [scene references](regional-approval.md#scene-references).
 - `/keepscene` preserves environment, props, wardrobe context, lighting direction, and spatial relationships.
 - `/continuity` preserves character, expression, scene, wardrobe, accessories, props, lighting, and screen direction across shots.
 - `/front`, `/threequarter`, and `/sideprofile` set subject orientation independently of camera height. Conflicting orientations need clarification.
@@ -143,7 +143,7 @@ Two characters walk together /character:CHR-001 /character:CHR-002 /keepidentity
 
 ## Regional reference priority and approval (v1.7.0)
 
-See [the registry and lifecycle contract](regional-approval.md) for source selection, inheritance, migration and worked examples.
+See [regional lock inheritance](regional-approval.md#regional-lock-inheritance) for parent and child protection. The [registry and lifecycle contract](regional-approval.md) covers source selection, migration and worked examples.
 
 | Command | Effect |
 | --- | --- |

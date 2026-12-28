@@ -16,7 +16,9 @@ CineLock now keeps the reference for each feature separate from the reviewer's d
 
 - Assign real or fictional characters their own sources, measurements and regional rules.
 - Lock accepted regions during calibration. A conflicting source or an edit to a locked region stops compilation.
-- Track draft, calibration, validation, lock and production stages. Export a private package for another agent.
+- Track draft, calibration, validation, lock and production stages. Export a local package for another agent.
+
+**Export privacy** — The ZIP is unencrypted and contains original reference files and metadata. Check the contents and use a secure channel before sharing it.
 
 Try the parser locally with Python 3.10 or newer. No image assets are needed for this step.
 

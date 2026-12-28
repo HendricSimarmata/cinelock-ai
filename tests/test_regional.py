@@ -4,10 +4,13 @@ from copy import deepcopy
 import hashlib
 from io import StringIO
 import json
+import os
 from pathlib import Path
+import stat
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -79,10 +82,11 @@ class RegionalTests(unittest.TestCase):
 
     def test_reopen_preserves_other_regions(self):
         c = cl.review_character(self.c, stage="validating")
+        before = deepcopy(c)
         update = cl.review_character(c, stage="calibrating", reopen=("chest",))
-        self.assertEqual(update["approval"]["chest"], "calibrating")
-        self.assertEqual(update["approval"]["face"], "locked")
-        self.assertTrue(update["regional_references"]["chest"]["exclusive"])
+        self.assertEqual(c, before)
+        self.assertEqual(update["approval"], {**before["approval"], "chest": "calibrating"})
+        self.assertEqual(update["regional_references"], before["regional_references"])
 
     def test_invalid_decisions(self):
         for args in [dict(stage="production"), dict(stage="locked"), dict(lock=("feet",)),
@@ -98,6 +102,8 @@ class RegionalTests(unittest.TestCase):
         result = self.compile("/character:DEMO-001 /refineonly /target:waist,hips /preservelocked")
         self.assertIn("Refine only these regions: waist, hips", result["prompt"])
         self.assertIn("Preserve locked regions", result["prompt"])
+        self.assertNotIn("approved body proportions", result["prompt"])
+        self.assertFalse(self.c["locks"]["body"])
         self.assertNotIn("micro-level facial refinement", result["prompt"])
         self.assertEqual(result["character_plans"][0]["targets"], ["waist", "hips"])
         self.assertEqual(self.c, original)
@@ -108,6 +114,16 @@ class RegionalTests(unittest.TestCase):
             self.compile("/refineonly")
         with self.assertRaises(cl.CineLockError):
             self.compile("/refine /target:hips /closeup")
+
+    def test_body_lock_exempts_only_explicit_unlocked_targets(self):
+        self.c["locks"]["body"] = True
+        for flags in ("", "/keepbody", "/strictidentity"):
+            result = self.compile(f"/refineonly /target:waist,hips {flags}")
+            self.assertIn("body proportions outside the targeted regions", result["prompt"])
+            self.assertNotIn("approved body proportions", result["prompt"])
+            self.assertIn("Preserve locked regions", result["prompt"])
+        with self.assertRaisesRegex(cl.CineLockError, "Locked target"):
+            self.compile("/refineonly /target:chest /keepbody")
 
     def test_parent_child_lock_overlap(self):
         self.c["approval"]["eyes"] = "calibrating"
@@ -193,6 +209,7 @@ class RegionalTests(unittest.TestCase):
                              ["reference_files"]), 10)
 
     def test_anatomy_and_registry_locks(self):
+        self.c["locks"]["body"] = True
         result = self.compile("/anatomycheck")
         self.assertIn("approved body proportions", result["prompt"])
         self.assertIn("height 165 cm", result["prompt"])
@@ -295,12 +312,144 @@ class RegionalTests(unittest.TestCase):
 
     def test_zip_does_not_include_unmapped_assets(self):
         self.c["references"].append({**self.c["references"][0], "role": "UNUSED", "path": "other.jpg"})
-        (self.root / "other.jpg").write_bytes(b"private")
+        marker = b"private-unmapped-fixture-84fe6bfc"
+        (self.root / "other.jpg").write_bytes(marker)
         archive = self.root / "character.zip"
         cl.export_package(self.c, archive)
         with ZipFile(archive) as package:
             self.assertNotIn("UNUSED", package.read("identity.json").decode())
             self.assertFalse(any("UNUSED" in name for name in package.namelist()))
+            for info in package.infolist():
+                self.assertNotIn(marker, package.read(info), info.filename)
+
+    def add_scene(self, character, role="room"):
+        ref = {**self.c["references"][0], "role": role, "path": f"{role}.jpg"}
+        (self.root / ref["path"]).write_bytes(b"approved room")
+        character["references"].append(ref)
+        return ref
+
+    def test_scene_is_attached_once_without_becoming_identity(self):
+        self.add_scene(self.c)
+        p = cl.parse("/sceneref:room /referencecheck")
+        for roles in (None, [r["role"] for r in self.c["references"]]):
+            result = cl.compile_prompt(p, [self.c], reference_roles=roles)
+            files = [r for r in result["reference_files"] if r["role"] == "room"]
+            self.assertEqual(len(files), 1)
+            self.assertEqual(files[0]["purpose"], "scene")
+            self.assertNotIn("room", json.dumps(result["character_plans"][0]["regions"]))
+            self.assertIn("with role room", result["prompt"])
+            out = self.root / "shot.png"
+            out.write_bytes(b"result")
+            manifest = cl.build_manifest(p, result, [self.c], str(out), "mock", None, "pending")
+            scene = [r for r in manifest["reference_files"] if r["purpose"] == "scene"]
+            self.assertEqual([r["sha256"] for r in scene], [hashlib.sha256(b"approved room").hexdigest()])
+        self.assertNotIn("room", [r["role"] for r in self.compile()["reference_files"]])
+
+    def test_scene_must_be_available_approved_and_selected(self):
+        with self.assertRaises(cl.CineLockError):
+            self.compile("/sceneref:unknown")
+        roles = [r["role"] for r in self.c["references"]]
+        room = self.add_scene(self.c)
+        with self.assertRaises(cl.CineLockError):
+            self.compile("/sceneref:room", roles)
+        for status in ("pose_outfit_only", "pending"):
+            room["status"] = status
+            with self.assertRaises(cl.CineLockError):
+                self.compile("/sceneref:room")
+        room["status"] = "approved"
+        (self.root / room["path"]).unlink()
+        with self.assertRaises(cl.CineLockError):
+            self.compile("/sceneref:room")
+
+    def test_scene_must_be_separate_even_for_hidden_regions_and_aliases(self):
+        with self.assertRaises(cl.CineLockError):
+            self.compile("/closeup /sceneref:REF-01")
+        room = self.add_scene(self.c)
+        room["path"] = self.c["references"][0]["path"]
+        with self.assertRaises(cl.CineLockError):
+            self.compile("/sceneref:room")
+
+    def test_multicharacter_scene_lookup(self):
+        self.add_scene(self.c)
+        self.add_scene(self.real)
+        with self.assertRaises(cl.CineLockError):
+            cl.compile_prompt(cl.parse("/sceneref:room"), [self.c, self.real])
+        result = cl.compile_prompt(cl.parse("/sceneref:CHR-001:room"), [self.c, self.real])
+        scene = [r["character_id"] for r in result["reference_files"] if r["role"] == "room"]
+        self.assertEqual(scene, ["CHR-001"])
+
+    def test_external_scene_is_distinct_from_named_primary(self):
+        self.add_scene(self.c, role="primary")
+        manual = self.compile("/sceneref")
+        self.assertFalse(any(r["purpose"] == "scene" for r in manual["reference_files"]))
+        self.assertTrue(any("manually" in note for note in manual["capability_notes"]))
+        named = self.compile("/sceneref:primary")
+        self.assertIn("with role primary", named["prompt"])
+        self.assertEqual([r["role"] for r in named["reference_files"] if r["purpose"] == "scene"],
+                         ["primary"])
+
+    def test_scene_cannot_be_reassigned_to_an_identity_region(self):
+        self.add_scene(self.c)
+        with self.assertRaisesRegex(cl.CineLockError, "scene reference"):
+            self.compile("/sceneref:room /regionref:waist=room")
+        self.c["references"][-1].update(provenance_type="unapproved_ai_generation",
+                                        reference_status="unverified_reference")
+        with self.assertRaisesRegex(cl.CineLockError, "Unapproved scene"):
+            self.compile("/sceneref:room")
+
+    def test_scene_never_enters_legacy_identity_list(self):
+        old = self.load("character")
+        ref = self.add_scene(old)
+        ref.update(provenance_type="original_photograph", reference_status="canonical_reference")
+        result = cl.compile_prompt(cl.parse("/sceneref:room"), [old])
+        self.assertNotIn("room", result["prompt"].split("Preserve the character")[0])
+        self.assertEqual(len([r for r in result["reference_files"] if r["purpose"] == "scene"]), 1)
+
+    def test_closeup_excludes_anatomy_from_plan_and_manifest(self):
+        p = cl.parse("/closeup /identitycheck")
+        result = cl.compile_prompt(p, [self.c])
+        out = self.root / "closeup.jpg"
+        out.write_bytes(b"face")
+        manifest = cl.build_manifest(p, result, [self.c], str(out), "mock", None, "pending")
+        for obj in (result, manifest):
+            self.assertNotIn("anatomy", obj["character_plans"][0])
+            self.assertNotIn("measurements_cm", json.dumps(obj))
+        self.assertIn("measurements_cm", self.compile("/fullbody")["character_plans"][0]["anatomy"])
+
+    def test_manifest_resolves_output_only_in_working_directory(self):
+        home, work = self.root / "home", self.root / "work"
+        home.mkdir()
+        work.mkdir()
+        (home / "shot.jpg").write_bytes(b"unrelated")
+        p = cl.parse("/fullbody")
+        result = cl.compile_prompt(p, [self.c])
+        args = (p, result, [self.c], "shot.jpg", "mock", None, "pending")
+        # Simulate an identically named file in the user's home directory.
+        with patch.object(cl, "HOME", home, create=True), patch.object(Path, "home", return_value=home):
+            previous = Path.cwd()
+            try:
+                os.chdir(work)
+                with self.assertRaisesRegex(cl.CineLockError, "Output file not found"):
+                    cl.build_manifest(*args)
+                Path("shot.jpg").write_bytes(b"correct")
+                output = cl.build_manifest(*args)["output"]
+                self.assertEqual(output["sha256"], hashlib.sha256(b"correct").hexdigest())
+            finally:
+                os.chdir(previous)
+
+    @unittest.skipUnless(os.name == "posix", "POSIX creation permissions")
+    def test_zip_owner_only_at_creation_and_no_overwrite(self):
+        dest = self.root / "owner.zip"
+        mask = os.umask(0o022)
+        try:
+            cl.export_package(self.c, dest)
+        finally:
+            os.umask(mask)
+        self.assertEqual(stat.S_IMODE(dest.stat().st_mode), 0o600)
+        original = dest.read_bytes()
+        with self.assertRaises(FileExistsError):
+            cl.export_package(self.c, dest)
+        self.assertEqual(dest.read_bytes(), original)
 
 
 if __name__ == "__main__":
