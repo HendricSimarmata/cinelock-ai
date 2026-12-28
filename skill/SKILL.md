@@ -18,7 +18,14 @@
 
 - Read [character-consistency.md](../docs/character-consistency.md) before selecting references, and read [cinematography.md](../docs/cinematography.md) before translating lens, aperture, framing, lighting, or aspect-ratio commands into a prompt.
 
-- Read [CineLock-AI-Specification.md](../docs/specification.md) when the user asks about the framework itself, proposes a change to it, or gives a command whose meaning the shorter references do not settle.
+- Read [specification.md](../docs/specification.md) when the user asks about the framework itself, proposes a change to it, or gives a command whose meaning the shorter references do not settle.
+
+## Apply regional approval (v1.7.0)
+
+- Read [regional approval](../docs/regional-approval.md) before working with typed registries. Preserve each character's recorded type and provenance. Use confirmed measurements for real people and explicitly authorized design values for fictional characters.
+- Keep role selection, partial approvals, lifecycle stage and individual shot approval separate. Respect exclusive mappings and check every selected attachment. Report a missing exclusive source for a visible region before generating.
+- Use `/refineonly /target:waist,hips /preservelocked` for targeted changes with a loaded registry. Reject edits that touch locked areas. Never assume an edit mask or exact measurements from prompt text.
+- Store a review decision only after explicit reviewer approval. Use `review` with a fresh output file and keep final identity versions intact. Export packages locally only on request. Confirm which assets are included before any sharing.
 
 ## Load characters and continuity
 
@@ -42,7 +49,7 @@
 
 - Add `--character-file characters/<character_id>/identity.json` once per selected character when compiling, so the compiler can name the canonical reference roles and locks without copying private reference files into the skill.
 
-- Add `--reference-role <role>` once per reference actually attached to the provider when compiling or building a manifest, so unused registry references are not recorded as production inputs.
+- Use `--reference-role <role>` to limit the available set, qualifying ambiguous roles with `ID:role`. Attach the selected `reference_files` and verify the actual provider inputs before building the shot manifest.
 
 - Negotiate capabilities before generating, and state which requested controls are real provider controls, which are visual simulations in prose, and which are unsupported.
 

@@ -10,3 +10,6 @@ references/
 outputs/
 *.key
 *.pem
+
+# Private character packages
+*.zip

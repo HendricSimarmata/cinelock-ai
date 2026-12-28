@@ -58,3 +58,7 @@ A registry entry lives at `characters/<character_id>/identity.json`. It records 
 7. Correct the smallest failing attribute or region, within the attempts the user authorized.
 8. Obtain approval or report unresolved deviations, then save the selected output and manifest.
 9. For video, start from an approved keyframe and check temporal consistency across available frames.
+
+## Regional decisions in v1.7.0
+
+Follow [regional approval](regional-approval.md) for typed registries. Use one character type per registry and preserve source provenance. A fictional character can have an approved synthetic design reference while individual regions are still being calibrated. Review only the requested regions, compare all visible locked regions for drift, and keep all unaffected approvals. Store a changed final design under a new identity version.

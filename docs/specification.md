@@ -1,9 +1,13 @@
 # CineLock AI
 
 **AI Character Consistency & Cinematic Production Specification**  
-Version: 1.0.0 | Status: Proposed, untested | Language: English
+Version: 1.7.0 | Status: Experimental local tools | Language: English
 
 > One Character. Infinite Scenes. Consistent Identity.
+
+## v1.7.0 implementation scope
+
+The [regional reference and approval contract](regional-approval.md) governs the current typed character format, lifecycle, partial approvals, measurements, reference priority and package export. The [command reference](slash-commands.md) lists supported commands. These documents supersede older examples for the same features. Local commands parse, validate, resolve, compile, review, export and build manifests. Provider negotiation, image generation and visual verification remain external.
 
 ## 1. Purpose
 
@@ -53,6 +57,8 @@ Approved output + generation manifest
 Lite: conversational instructions and uploaded references; manual review. Pro: deterministic parser, registry, adapters, manifests, validation and bounded retries. Neither mode requires model training by default.
 
 ## 4. Canonical Character DNA
+
+Use [the current real example](../examples/real.example.json) and [the current fictional example](../examples/fictional.example.json) for new work. The following minimal registry illustrates the legacy format.
 
 Maintain one immutable approved identity version per character. Store original references separately from derived assets and scene outputs. A reference sheet supplements, rather than replaces, original photographs.
 
@@ -200,101 +206,16 @@ For Pro mode, investigate reference anchoring, multiple references, iterative ed
 
 The same approach applies to OpenAI, Gemini and local models. Optional LoRA, IP-Adapter, InstantID, ControlNet, or other identity/pose conditioning methods are backend-specific and require compatible models and appropriate consent. They are not required for Lite mode.
 
-## 11. Proposed repository
+## 11. Local implementation
 
-```text
-cinelock-ai/
-├── README.md
-├── AGENTS.md
-├── SPECIFICATION.md
-├── skills/cinematic-production/
-│   ├── SKILL.md
-│   ├── references/
-│   │   ├── character-consistency.md
-│   │   ├── cinematography.md
-│   │   ├── slash-commands.md
-│   │   └── quality-control.md
-│   └── scripts/
-│       ├── prompt-builder.py
-│       └── validator.py
-├── characters/character-001/
-│   ├── identity.json
-│   └── references/
-├── adapters/
-│   ├── muse.py
-│   ├── openai.py
-│   └── gemini.py
-├── schemas/
-├── tests/
-├── outputs/
-└── .gitignore
-```
+Use the repository root as the working directory. Python 3.10 or newer supports the local CLI. Pillow is optional for checking saved image dimensions.
 
-All AGENTS.md and skill documentation must be written in English. Keep secrets in environment variables, never in source control. Exclude private reference photos, biometric data, credentials, and generated outputs from public repositories by default. Choose a license explicitly before distribution.
+- `src/cinelock.py` parses commands, composes prompts, builds manifests and provides the CLI.
+- `src/cinelock_registry.py` normalizes reference entries, checks source eligibility, applies explicit lifecycle decisions and selects the sources for each shot.
+- `skill/SKILL.md` describes how a conversational agent should use the local tools.
+- `tests/` contains regression tests and workflow checks using temporary file stubs.
 
-### Proposed SKILL.md front matter
-
-```yaml
----
-name: cinematic-production
-description: Interpret CineLock DSL and generate reference-anchored cinematic characters with continuity review.
----
-```
-
-The skill body should implement Sections 2–9 and refer to this specification as the normative source. Front matter and discovery paths must be adapted to the actual agent runtime; this example is not an installation guarantee.
-
-### Minimal runnable parser prototype (Python 3)
-
-```python
-import re
-
-
-def parse(text):
-    result = {}
-    flags = {"characterlock", "keepidentity", "keepface", "keephair",
-             "keepbody", "keepoutfit", "keepaccessories", "keepexpression",
-             "softlight", "cinematic", "continuity", "4k", "iso100"}
-    groups = {"fullbody": "framing", "closeup": "framing",
-              "mediumshot": "framing", "eyelevel": "angle",
-              "lowangle": "angle", "topdown": "angle"}
-    def put(key, value):
-        if key in result and result[key] != value:
-            raise ValueError(f"Conflicting {key}")
-        result[key] = value
-    for token in text.split():
-        if not token.startswith("/"):
-            raise ValueError(f"Expected command: {token}")
-        raw = token[1:]
-        cmd = raw.lower()
-        lens = re.fullmatch(r"lensa(\d+(?:\.\d+)?)mm", cmd)
-        aperture = re.fullmatch(r"f(\d+(?:\.\d+)?)", cmd)
-        if lens or aperture:
-            value = float((lens or aperture).group(1))
-            if value <= 0:
-                raise ValueError("Optical value must be positive")
-            put("focal_length_mm" if lens else "aperture", value)
-        elif cmd in groups:
-            put(groups[cmd], cmd)
-        elif cmd in flags:
-            put(cmd, True)
-        elif cmd in {"16:9", "9:16", "4:5", "1:1"}:
-            put("aspect_ratio", cmd)
-        elif ":" in raw and raw.split(":", 1)[0].lower() in {
-                "character", "scene", "shot", "expression"}:
-            key, value = raw.split(":", 1)
-            if not value:
-                raise ValueError("Missing command value")
-            put(key.lower(), value)
-        else:
-            raise ValueError(f"Unsupported command: {token}")
-    return result
-
-
-if __name__ == "__main__":
-    print(parse("/character:CHR-001 /characterlock /lensa85mm /f1.4 /fullbody /9:16"))
-```
-
-This is a deliberately limited parser demonstration, not a complete DSL implementation or a provider integration. Extend it with typed schemas, quoted arguments, all registered commands, lock expansion, and capability negotiation before production use.
+Use `python3 src/cinelock.py --help` to inspect the local commands. Keep all AGENTS.md and skill documentation in English. Exclude private references, credentials, personal packages and output images from public repositories.
 
 ## 12. Manifest and testing
 
@@ -314,8 +235,8 @@ Maturity levels: prompt-only; reference anchoring; approved reference sheets; op
 
 ## 14. Instructions for an agent studying this specification
 
-Read the complete document. Summarize your supported and unsupported capabilities. Distinguish native functions from interpreted instructions. For a conversational agent, adopt Lite mode for the current session and request canonical references if missing. For a coding agent, propose a repository implementation plan, verify provider documentation, and implement Phase 2 before claiming a working integration. Do not create a remote repository, upload private images, train a model, or spend API credits without explicit authorization. Report assumptions, blockers, test results, and unresolved issues.
+Read the complete document. Summarize your supported and unsupported capabilities. Distinguish native functions from interpreted instructions. For a conversational agent, adopt Lite mode for the current session and request canonical references if missing. For a coding agent, verify provider documentation and test each integration before claiming provider support. Do not create a remote repository, upload private images, train a model, or spend API credits without explicit authorization. Report assumptions, blockers, test results, and unresolved issues.
 
 ## 15. Status and limitations
 
-This document consolidates a proposed workflow discussed in conversation. It is a design specification, not a tested Muse skill, installed plugin, or finished repository. No provider API calls, identity benchmarks, or 4K verification have been performed for this specification. The exact Muse AI interface and current capabilities require verification. Generated images can drift even with strong references. The user must approve canonical assets and production outputs.
+The local CLI and registry have automated tests. Provider-specific behavior requires separate evaluation. No provider API calls, identity benchmarks, or 4K verification have been performed for this specification. The exact Muse AI interface and current capabilities require verification. Generated images can drift even with strong references. The user must approve canonical assets and production outputs.

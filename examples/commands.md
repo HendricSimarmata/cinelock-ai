@@ -19,3 +19,17 @@
 ```
 
 These commands are semantic workflow instructions. Backend support for identity conditioning, masks, seeds, resolution, and pixel preservation must be verified separately.
+
+## Regional refinement (v1.7.0)
+
+Use [the fictional registry](fictional.example.json) after replacing its placeholder paths with authorized references. See [the complete workflow](../docs/regional-approval.md).
+
+```text
+/character:DEMO-001 /charactertype:fictional /refineonly /target:waist,hips /preservelocked /referencecheck /anatomycheck
+```
+
+## Full-body design review
+
+```text
+/character:DEMO-001 /generate /strictidentity /anatomylock /proportionlock /exclusive:chest=REF-01 /fullbody /front /anatomycheck
+```

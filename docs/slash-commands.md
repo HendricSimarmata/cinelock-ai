@@ -140,3 +140,21 @@ For a couple shot:
 ```text
 Two characters walk together /character:CHR-001 /character:CHR-002 /keepidentity /lensa35mm /f2.8 /fullbody /eyelevel /softlight /cinematic /16:9
 ```
+
+## Regional reference priority and approval (v1.7.0)
+
+See [the registry and lifecycle contract](regional-approval.md) for source selection, inheritance, migration and worked examples.
+
+| Command | Effect |
+| --- | --- |
+| `/charactertype:real`, `/charactertype:fictional` | Declare intent in prompt-only mode or assert the type of one loaded registry. |
+| `/anatomylock`, `/proportionlock`, `/skeletonlock`, `/volumelock` | Enable the body lock with a specific preservation instruction. |
+| `/nobodyreshape` | Avoid automatic slimming, reshaping, enlargement or idealization. |
+| `/regionref:waist=REF-05` | Use a shot-specific role on one mapped region. |
+| `/exclusive:chest=REF-01` | Use one role exclusively for a mapped region. A conflicting existing exclusive mapping fails. |
+| `/refineonly /target:waist,hips` | Edit only the named unlocked regions. A target needs refinement mode and a loaded registry. |
+| `/preservelocked` | Require a regional registry. Region locks apply automatically even if this flag is omitted. |
+| `/referencecheck` | Check locally selected references at compile time. Confirm provider attachments separately. |
+| `/anatomycheck` | Include anatomical review criteria and verification limits. |
+
+When any region is locked, refinement needs explicit targets. Use the local `review` command to record a human decision. Slash commands never approve or reopen regions.
