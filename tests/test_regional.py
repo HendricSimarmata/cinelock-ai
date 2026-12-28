@@ -369,6 +369,31 @@ class RegionalTests(unittest.TestCase):
         with self.assertRaises(cl.CineLockError):
             self.compile("/sceneref:room")
 
+    def test_scene_rejects_registered_wardrobe_regardless_of_selection(self):
+        room = self.add_scene(self.c)
+        roles = [r["role"] for r in self.c["references"]]
+        self.c["references"].append({**room, "role": "wardrobe", "status": "pose_outfit_only"})
+        for selected in (None, roles, roles + ["wardrobe"]):
+            with self.subTest(selected=selected), self.assertRaisesRegex(
+                    cl.CineLockError, "scene reference.*wardrobe"):
+                self.compile("/sceneref:room", selected)
+
+    def test_scene_rejects_another_characters_wardrobe(self):
+        room = self.add_scene(self.c)
+        self.real["references"].append({**room, "role": "wardrobe", "status": "pose_outfit_only"})
+        with self.assertRaisesRegex(cl.CineLockError, "scene reference.*wardrobe"):
+            cl.compile_prompt(cl.parse("/sceneref:room"), [self.c, self.real])
+
+    def test_distinct_wardrobe_is_attached_only_when_selected(self):
+        self.add_scene(self.c)
+        roles = [r["role"] for r in self.c["references"]]
+        self.add_scene(self.c, "wardrobe")["status"] = "pose_outfit_only"
+        for selected, expected in ((None, []), (roles, []), (roles + ["wardrobe"], ["pose_outfit"])):
+            with self.subTest(selected=selected):
+                files = self.compile("/sceneref:room", selected)["reference_files"]
+                self.assertEqual([r["role"] for r in files if r["purpose"] == "scene"], ["room"])
+                self.assertEqual([r["purpose"] for r in files if r["role"] == "wardrobe"], expected)
+
     def test_multicharacter_scene_lookup(self):
         self.add_scene(self.c)
         self.add_scene(self.real)

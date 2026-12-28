@@ -420,11 +420,12 @@ def resolve_characters(parsed: Registry, characters: list[Registry],
         canonical = parsed.get("canonical_ref")
         if canonical and canonical != "primary":
             require(canonical in chosen, f"Canonical role {canonical} must be selected and attached")
+        wardrobe_roles = {role for role, item in index.items() if item["status"] == "pose_outfit_only"}
         if reference_roles or not modern(c):
-            chosen.update(role for role in available if index[role]["status"] == "pose_outfit_only")
+            chosen.update(wardrobe_roles & available)
         if scene and scene_path:
-            # Protect both the shot selection and any supporting or off-camera identity roles.
-            reserved = chosen.copy()
+            # Even unselected wardrobe and off-camera identity assets are reserved.
+            reserved = chosen | wardrobe_roles
             for rule in c.get("regional_references", {}).values():
                 reserved.add(rule["primary"])
                 reserved.update(rule.get("supporting", []))
