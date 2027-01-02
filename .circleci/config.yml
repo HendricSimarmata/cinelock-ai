@@ -1,0 +1,15 @@
+version: 2.1
+jobs:
+  test:
+    docker:
+      - image: cimg/python:3.12
+    resource_class: small
+    steps:
+      - checkout
+      - run:
+          name: Run unit tests (stdlib only, no dependencies)
+          command: python -m unittest discover -s tests -v
+workflows:
+  ci:
+    jobs:
+      - test
