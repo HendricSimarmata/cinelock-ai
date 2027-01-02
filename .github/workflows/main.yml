@@ -1,0 +1,37 @@
+name: Tests + Codecov
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      # coverage.py is installed in CI only; the repo itself stays
+      # standard-library-only, no dependency file needed.
+      - name: Install coverage.py
+        run: pip install coverage
+
+      - name: Run unit tests with coverage
+        run: |
+          coverage run --source=src -m unittest discover -s tests -v
+          coverage xml -o coverage.xml
+          coverage report
+
+      - name: Upload coverage to Codecov
+        uses: codecov/codecov-action@v5
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+          files: coverage.xml
+          fail_ci_if_error: false
